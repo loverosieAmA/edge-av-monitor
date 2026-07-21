@@ -1,1 +1,25 @@
+/build*/
+/.cache/
+/.superpowers/
 /.worktrees/
+/.vscode/
+/.idea/
+*.user
+*.swp
+*.bak
+
+# STM32CubeIDE generated output and workspace state
+/.metadata/
+/stm32/Debug/
+/stm32/Release/
+/stm32/.settings/
+*.launch
+
+# Runtime state
+/data/
+*.mkv
+*.mkv.part
+*.jpg
+*.ppm
+*.log
+*.token
