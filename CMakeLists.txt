@@ -119,6 +119,13 @@ if(EDGE_BUILD_TESTS)
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/test_no_tools_configure.cmake
     )
 
+    add_test(NAME cmake_imx6ull_toolchain_validation
+        COMMAND ${CMAKE_COMMAND}
+            "-DEDGE_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+            "-DEDGE_BINARY_DIR=${CMAKE_CURRENT_BINARY_DIR}/invalid-imx6ull-sdk"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/test_imx6ull_toolchain_validation.cmake
+    )
+
     add_executable(test_crc16 tests/protocol/test_crc16.c)
     target_include_directories(test_crc16 PRIVATE tests)
     target_link_libraries(test_crc16 PRIVATE edge_protocol)
