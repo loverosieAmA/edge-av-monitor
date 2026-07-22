@@ -155,7 +155,8 @@ void app_create(void)
     lv_obj_set_style_text_color(icon, lv_color_hex(0x26D9FF), 0);
 
     lv_obj_t * title_text = lv_label_create(status_bar);
-    lv_label_set_text(title_text, "边缘音视频监控终端");
+    /* 复用当前裁剪字库已有汉字，避免未收录字形在开发板上显示为方框。 */
+    lv_label_set_text(title_text, "工业视频监控台");
     lv_obj_set_style_text_font(title_text, ui_font_cn_28(), 0);
     lv_obj_set_style_text_color(title_text, lv_color_hex(0xFFFFFF), 0);
 
