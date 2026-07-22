@@ -7,6 +7,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
 option(EDGE_BUILD_TESTS "Build host-side tests" ON)
+option(EDGE_BUILD_LINUX_SERIAL "Build the Linux serial service" ON)
 
 include(cmake/Warnings.cmake)
 
@@ -24,6 +25,27 @@ target_include_directories(edge_protocol PUBLIC
 )
 
 edge_enable_warnings(edge_protocol)
+
+if(EDGE_BUILD_LINUX_SERIAL)
+    find_package(Threads REQUIRED)
+
+    add_library(edge_linux_serial STATIC
+        linux/core/av_state_store.c
+        linux/services/av_serial_service.c
+    )
+
+    target_include_directories(edge_linux_serial PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/linux/core
+        ${CMAKE_CURRENT_SOURCE_DIR}/linux/services
+    )
+
+    target_link_libraries(edge_linux_serial PUBLIC
+        edge_protocol
+        Threads::Threads
+    )
+
+    edge_enable_warnings(edge_linux_serial)
+endif()
 
 if(EDGE_BUILD_TESTS)
     include(CTest)
@@ -48,4 +70,13 @@ if(EDGE_BUILD_TESTS)
     target_compile_definitions(test_messages PRIVATE __USE_MINGW_ANSI_STDIO=1)
     edge_enable_warnings(test_messages)
     add_test(NAME messages COMMAND test_messages)
+
+    if(EDGE_BUILD_LINUX_SERIAL)
+        add_executable(test_linux_serial tests/linux/test_serial_service.c)
+        target_include_directories(test_linux_serial PRIVATE tests)
+        target_link_libraries(test_linux_serial PRIVATE edge_linux_serial)
+        target_compile_definitions(test_linux_serial PRIVATE __USE_MINGW_ANSI_STDIO=1)
+        edge_enable_warnings(test_linux_serial)
+        add_test(NAME linux_serial COMMAND test_linux_serial)
+    endif()
 endif()
