@@ -34,8 +34,15 @@ if(EDGE_BUILD_LINUX_SERIAL)
         linux/services/av_serial_service.c
     )
 
+    if(UNIX)
+        target_sources(edge_linux_serial PRIVATE
+            linux/platform/av_posix_serial.c
+        )
+    endif()
+
     target_include_directories(edge_linux_serial PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/linux/core
+        ${CMAKE_CURRENT_SOURCE_DIR}/linux/platform
         ${CMAKE_CURRENT_SOURCE_DIR}/linux/services
     )
 
@@ -78,5 +85,17 @@ if(EDGE_BUILD_TESTS)
         target_compile_definitions(test_linux_serial PRIVATE __USE_MINGW_ANSI_STDIO=1)
         edge_enable_warnings(test_linux_serial)
         add_test(NAME linux_serial COMMAND test_linux_serial)
+
+        if(UNIX)
+            find_library(UTIL_LIBRARY util REQUIRED)
+            add_executable(test_posix_serial tests/linux/test_posix_serial.c)
+            target_include_directories(test_posix_serial PRIVATE tests)
+            target_link_libraries(test_posix_serial PRIVATE
+                edge_linux_serial
+                ${UTIL_LIBRARY}
+            )
+            edge_enable_warnings(test_posix_serial)
+            add_test(NAME posix_serial COMMAND test_posix_serial)
+        endif()
     endif()
 endif()
