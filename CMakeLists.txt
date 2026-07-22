@@ -35,6 +35,8 @@ if(EDGE_BUILD_LINUX_SERIAL)
     )
 
     if(UNIX)
+        find_library(UTIL_LIBRARY util REQUIRED)
+
         target_sources(edge_linux_serial PRIVATE
             linux/platform/av_posix_serial.c
         )
@@ -52,6 +54,38 @@ if(EDGE_BUILD_LINUX_SERIAL)
     )
 
     edge_enable_warnings(edge_linux_serial)
+
+    add_library(edge_console_support STATIC
+        linux/apps/av_console_commands.c
+    )
+
+    target_include_directories(edge_console_support PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/linux/apps
+    )
+
+    target_link_libraries(edge_console_support PUBLIC edge_protocol)
+
+    edge_enable_warnings(edge_console_support)
+
+    if(UNIX)
+        add_executable(edge_serial_console
+            linux/apps/serial_console.c
+        )
+        target_link_libraries(edge_serial_console PRIVATE
+            edge_console_support
+            edge_linux_serial
+        )
+        edge_enable_warnings(edge_serial_console)
+
+        add_executable(edge_stm32_simulator
+            tools/stm32_simulator.c
+        )
+        target_link_libraries(edge_stm32_simulator PRIVATE
+            edge_protocol
+            ${UTIL_LIBRARY}
+        )
+        edge_enable_warnings(edge_stm32_simulator)
+    endif()
 endif()
 
 if(EDGE_BUILD_TESTS)
@@ -86,8 +120,15 @@ if(EDGE_BUILD_TESTS)
         edge_enable_warnings(test_linux_serial)
         add_test(NAME linux_serial COMMAND test_linux_serial)
 
+        add_executable(test_console_commands
+            tests/linux/test_console_commands.c
+        )
+        target_include_directories(test_console_commands PRIVATE tests)
+        target_link_libraries(test_console_commands PRIVATE edge_console_support)
+        edge_enable_warnings(test_console_commands)
+        add_test(NAME console_commands COMMAND test_console_commands)
+
         if(UNIX)
-            find_library(UTIL_LIBRARY util REQUIRED)
             add_executable(test_posix_serial tests/linux/test_posix_serial.c)
             target_include_directories(test_posix_serial PRIVATE tests)
             target_link_libraries(test_posix_serial PRIVATE
@@ -96,6 +137,14 @@ if(EDGE_BUILD_TESTS)
             )
             edge_enable_warnings(test_posix_serial)
             add_test(NAME posix_serial COMMAND test_posix_serial)
+
+            add_test(NAME serial_console_e2e
+                COMMAND sh
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/linux/test_serial_console.sh
+                    $<TARGET_FILE:edge_stm32_simulator>
+                    $<TARGET_FILE:edge_serial_console>
+            )
+            set_tests_properties(serial_console_e2e PROPERTIES TIMEOUT 10)
         endif()
     endif()
 endif()
