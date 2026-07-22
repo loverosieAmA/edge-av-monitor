@@ -14,6 +14,10 @@ add_library(edge_protocol STATIC
     shared/protocol/av_crc16.c
 )
 
+target_sources(edge_protocol PRIVATE
+    shared/protocol/av_protocol.c
+)
+
 target_include_directories(edge_protocol PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/shared/protocol
 )
@@ -29,4 +33,11 @@ if(EDGE_BUILD_TESTS)
     target_link_libraries(test_crc16 PRIVATE edge_protocol)
     edge_enable_warnings(test_crc16)
     add_test(NAME crc16 COMMAND test_crc16)
+
+    add_executable(test_protocol tests/protocol/test_protocol.c)
+    target_include_directories(test_protocol PRIVATE tests)
+    target_link_libraries(test_protocol PRIVATE edge_protocol)
+    target_compile_definitions(test_protocol PRIVATE __USE_MINGW_ANSI_STDIO=1)
+    edge_enable_warnings(test_protocol)
+    add_test(NAME protocol COMMAND test_protocol)
 endif()
