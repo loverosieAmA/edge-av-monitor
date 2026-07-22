@@ -8,6 +8,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 
 option(EDGE_BUILD_TESTS "Build host-side tests" ON)
 option(EDGE_BUILD_LINUX_SERIAL "Build the Linux serial service" ON)
+option(EDGE_BUILD_TOOLS "Build host-side development tools" ON)
 
 include(cmake/Warnings.cmake)
 
@@ -45,9 +46,12 @@ if(EDGE_BUILD_LINUX_SERIAL)
         linux/services/av_serial_service.c
     )
 
-    if(UNIX)
+    if(UNIX AND (EDGE_BUILD_TOOLS OR EDGE_BUILD_TESTS))
+        # openpty() 只服务模拟器和 PTY 测试，真实串口控制台不应继承这个主机依赖。
         find_library(UTIL_LIBRARY util REQUIRED)
+    endif()
 
+    if(UNIX)
         target_sources(edge_linux_serial PRIVATE
             linux/platform/av_posix_serial.c
         )
@@ -88,20 +92,32 @@ if(EDGE_BUILD_LINUX_SERIAL)
         )
         edge_enable_warnings(edge_serial_console)
 
-        add_executable(edge_stm32_simulator
-            tools/stm32_simulator.c
-        )
-        target_link_libraries(edge_stm32_simulator PRIVATE
-            edge_protocol
-            ${UTIL_LIBRARY}
-        )
-        edge_enable_warnings(edge_stm32_simulator)
+        if(EDGE_BUILD_TOOLS)
+            add_executable(edge_stm32_simulator
+                tools/stm32_simulator.c
+            )
+            target_link_libraries(edge_stm32_simulator PRIVATE
+                edge_protocol
+                ${UTIL_LIBRARY}
+            )
+            edge_enable_warnings(edge_stm32_simulator)
+        endif()
     endif()
 endif()
 
 if(EDGE_BUILD_TESTS)
     include(CTest)
     enable_testing()
+
+    add_test(NAME cmake_no_tools_configure
+        COMMAND ${CMAKE_COMMAND}
+            "-DEDGE_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+            "-DEDGE_BINARY_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-tools-configure"
+            "-DEDGE_GENERATOR=${CMAKE_GENERATOR}"
+            "-DEDGE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+            "-DEDGE_C_COMPILER=${CMAKE_C_COMPILER}"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/test_no_tools_configure.cmake
+    )
 
     add_executable(test_crc16 tests/protocol/test_crc16.c)
     target_include_directories(test_crc16 PRIVATE tests)
@@ -157,13 +173,15 @@ if(EDGE_BUILD_TESTS)
             edge_enable_warnings(test_posix_serial)
             add_test(NAME posix_serial COMMAND test_posix_serial)
 
-            add_test(NAME serial_console_e2e
-                COMMAND sh
-                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/linux/test_serial_console.sh
-                    $<TARGET_FILE:edge_stm32_simulator>
-                    $<TARGET_FILE:edge_serial_console>
-            )
-            set_tests_properties(serial_console_e2e PROPERTIES TIMEOUT 10)
+            if(EDGE_BUILD_TOOLS)
+                add_test(NAME serial_console_e2e
+                    COMMAND sh
+                        ${CMAKE_CURRENT_SOURCE_DIR}/tests/linux/test_serial_console.sh
+                        $<TARGET_FILE:edge_stm32_simulator>
+                        $<TARGET_FILE:edge_serial_console>
+                )
+                set_tests_properties(serial_console_e2e PROPERTIES TIMEOUT 10)
+            endif()
         endif()
     endif()
 endif()
