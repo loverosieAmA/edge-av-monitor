@@ -26,6 +26,17 @@ target_include_directories(edge_protocol PUBLIC
 
 edge_enable_warnings(edge_protocol)
 
+add_library(edge_stm32_app STATIC
+    stm32/edge_av_stm32/App/av_stm32_command_processor.c
+)
+
+target_include_directories(edge_stm32_app PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/stm32/edge_av_stm32/App
+)
+
+target_link_libraries(edge_stm32_app PUBLIC edge_protocol)
+edge_enable_warnings(edge_stm32_app)
+
 if(EDGE_BUILD_LINUX_SERIAL)
     find_package(Threads REQUIRED)
 
@@ -111,6 +122,14 @@ if(EDGE_BUILD_TESTS)
     target_compile_definitions(test_messages PRIVATE __USE_MINGW_ANSI_STDIO=1)
     edge_enable_warnings(test_messages)
     add_test(NAME messages COMMAND test_messages)
+
+    add_executable(test_stm32_commands
+        tests/stm32/test_stm32_command_processor.c
+    )
+    target_include_directories(test_stm32_commands PRIVATE tests)
+    target_link_libraries(test_stm32_commands PRIVATE edge_stm32_app)
+    edge_enable_warnings(test_stm32_commands)
+    add_test(NAME stm32_commands COMMAND test_stm32_commands)
 
     if(EDGE_BUILD_LINUX_SERIAL)
         add_executable(test_linux_serial tests/linux/test_serial_service.c)

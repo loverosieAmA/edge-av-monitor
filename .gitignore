@@ -10,9 +10,9 @@
 
 # STM32CubeIDE generated output and workspace state
 /.metadata/
-/stm32/Debug/
-/stm32/Release/
-/stm32/.settings/
+/stm32/**/Debug/
+/stm32/**/Release/
+/stm32/**/.settings/
 *.launch
 
 # Runtime state
