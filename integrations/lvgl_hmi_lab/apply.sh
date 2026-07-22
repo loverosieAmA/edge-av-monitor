@@ -49,12 +49,18 @@ cp -a "${baseline}/tools" "$output/tools"
 cp "${script_dir}/CMakeLists.txt" "$output/CMakeLists.txt"
 for source in \
     app.c \
+    alarm_event_service.c \
+    alarm_event_service.h \
     model.c \
     model.h \
     page_control.c \
     page_home.c \
+    page_log.c \
+    page_log.h \
     serial_comm.c \
-    serial_comm.h
+    serial_comm.h \
+    v4l2_camera.c \
+    v4l2_camera.h
 do
     cp "${script_dir}/src/${source}" "${output}/src/${source}"
 done

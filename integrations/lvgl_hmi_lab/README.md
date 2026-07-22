@@ -46,3 +46,11 @@ chmod +x ./lvgl_hmi_lab
 - 首页显示二进制遥测中的模式、蜂鸣器、报警和故障码。
 - 控制页只保留真实的模式、蜂鸣器和温度阈值控制。
 - 控制结果由随后回传的遥测状态确认，不再把“命令入队”误报成硬件已执行。
+- 报警从未触发变为触发时，后台保存一条事件记录和一张摄像头 PPM 截图。
+- 日志页自动读取 `/root/edge-av-monitor/events/events.log`。
+
+报警截图保存在：
+
+```text
+/root/edge-av-monitor/events/alarm-日期_时间-编号.ppm
+```

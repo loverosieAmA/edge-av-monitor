@@ -1,4 +1,5 @@
 #include "model.h"
+#include "alarm_event_service.h"
 #include "sensor_mpu6050.h"
 #include "serial_comm.h"
 #include <stdlib.h>
@@ -128,6 +129,13 @@ void model_init(void)
         printf("STM32 serial init failed\n");
     }
 
+    if(alarm_event_service_init(
+           ALARM_EVENT_DIRECTORY, "/dev/video2", 640, 360)) {
+        printf("alarm event service init ok\n");
+    } else {
+        printf("alarm event service init failed\n");
+    }
+
     fflush(stdout);
 }
 
@@ -152,10 +160,29 @@ void model_get_sensor_data(sensor_data_t * data)
     static int last_stm32_buzzer = 0;
     static unsigned int last_stm32_fault_flags = 0u;
     static unsigned int last_stm32_uptime_ms = 0u;
+    static bool last_alarm_active = false;
 
     serial_data_t serial_data;
 
     if(serial_comm_poll(&serial_data)) {
+        bool alarm_active = serial_data.alarm != 0;
+        if(alarm_active && !last_alarm_active) {
+            alarm_event_t event = {
+                .temperature_x10 =
+                    (int16_t)(serial_data.ext_temp * 10.0f),
+                .threshold_x10 = (int16_t)serial_data.threshold_x10,
+                .light_adc = (uint16_t)serial_data.light,
+                .mode_auto = serial_data.mode != 0 ? 1u : 0u,
+                .buzzer_active = serial_data.buzzer != 0 ? 1u : 0u,
+                .fault_flags = serial_data.fault_flags
+            };
+            if(!alarm_event_service_record(&event)) {
+                printf("alarm event queue full or service unavailable\n");
+                fflush(stdout);
+            }
+        }
+        last_alarm_active = alarm_active;
+
         last_stm32_temp = serial_data.ext_temp;
         last_stm32_light = serial_data.light;
         last_stm32_key = serial_data.key;

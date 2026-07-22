@@ -30,6 +30,10 @@ static void status_timer_cb(lv_timer_t * timer)
 {
     (void)timer;
 
+    /* 顶部定时器始终存在，用它驱动报警上升沿检测，不依赖当前打开哪个页面。 */
+    sensor_data_t background_data;
+    model_get_sensor_data(&background_data);
+
     time_t now = time(NULL);
     struct tm * tm_info = localtime(&now);
 
@@ -41,7 +45,7 @@ static void status_timer_cb(lv_timer_t * timer)
 
     lv_label_set_text(status_time_label, buf);
 
-    if(model_stm32_is_online()) {
+    if(background_data.stm32_online) {
         lv_label_set_text(stm32_connection_label, "STM32：在线");
         lv_obj_set_style_text_color(
             stm32_connection_label, lv_color_hex(0x35F29A), 0);
