@@ -16,6 +16,7 @@ add_library(edge_protocol STATIC
 
 target_sources(edge_protocol PRIVATE
     shared/protocol/av_protocol.c
+    shared/protocol/av_messages.c
 )
 
 target_include_directories(edge_protocol PUBLIC
@@ -40,4 +41,11 @@ if(EDGE_BUILD_TESTS)
     target_compile_definitions(test_protocol PRIVATE __USE_MINGW_ANSI_STDIO=1)
     edge_enable_warnings(test_protocol)
     add_test(NAME protocol COMMAND test_protocol)
+
+    add_executable(test_messages tests/protocol/test_messages.c)
+    target_include_directories(test_messages PRIVATE tests)
+    target_link_libraries(test_messages PRIVATE edge_protocol)
+    target_compile_definitions(test_messages PRIVATE __USE_MINGW_ANSI_STDIO=1)
+    edge_enable_warnings(test_messages)
+    add_test(NAME messages COMMAND test_messages)
 endif()
