@@ -13,6 +13,25 @@ static av_serial_service_t *serial_service;
 static uint64_t delivered_generation;
 static bool cleanup_registered;
 
+static void snapshot_to_serial_data(const av_state_snapshot_t *snapshot,
+                                    serial_data_t *data)
+{
+    const av_telemetry_t *telemetry = &snapshot->telemetry;
+    data->ext_temp = (float)telemetry->temperature_x10 / 10.0f;
+    data->light = (int)telemetry->light_adc;
+    /* V1 二进制遥测不再携带旧工程中始终为 0 的 KEY 字段。 */
+    data->key = 0;
+    data->adc0 = (int)telemetry->light_adc;
+    data->adc1 = (int)telemetry->temperature_adc;
+    data->alarm = telemetry->alarm_active ? 1 : 0;
+    data->mode = telemetry->mode == AV_MODE_AUTO ? 1 : 0;
+    data->threshold_x10 = (int)telemetry->threshold_x10;
+    data->buzzer = telemetry->buzzer_active ? 1 : 0;
+    data->fault_flags = telemetry->fault_flags;
+    data->uptime_ms = telemetry->uptime_ms;
+    data->online = snapshot->stm32_online;
+}
+
 void serial_comm_shutdown(void)
 {
     /*
@@ -78,21 +97,25 @@ bool serial_comm_poll(serial_data_t *data)
         return false;
     }
 
-    const av_telemetry_t *telemetry = &snapshot.telemetry;
-    data->ext_temp = (float)telemetry->temperature_x10 / 10.0f;
-    data->light = (int)telemetry->light_adc;
-    /* V1 二进制遥测不再携带旧工程中始终为 0 的 KEY 字段。 */
-    data->key = 0;
-    data->adc0 = (int)telemetry->light_adc;
-    data->adc1 = (int)telemetry->temperature_adc;
-    data->alarm = telemetry->alarm_active ? 1 : 0;
-    data->mode = telemetry->mode == AV_MODE_AUTO ? 1 : 0;
-    data->threshold_x10 = (int)telemetry->threshold_x10;
-    data->buzzer = telemetry->buzzer_active ? 1 : 0;
-    data->fault_flags = telemetry->fault_flags;
-    data->uptime_ms = telemetry->uptime_ms;
-    data->online = snapshot.stm32_online;
+    snapshot_to_serial_data(&snapshot, data);
     delivered_generation = snapshot.telemetry_generation;
+    return true;
+}
+
+bool serial_comm_get_latest(serial_data_t *data)
+{
+    if(state_store == NULL || data == NULL) {
+        return false;
+    }
+
+    av_state_snapshot_t snapshot;
+    if(!av_state_store_get_snapshot(state_store, &snapshot)
+       || snapshot.telemetry_generation == 0u) {
+        return false;
+    }
+
+    /* 返回结构体副本，调用线程离开后不再引用状态仓库内部内存。 */
+    snapshot_to_serial_data(&snapshot, data);
     return true;
 }
 

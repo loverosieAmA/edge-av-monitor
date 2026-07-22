@@ -450,12 +450,12 @@ static bool write_rgb565_ppm(const char *path,
     return ok;
 }
 
-bool v4l2_camera_save_snapshot_ppm(const char *dev,
-                                   int width,
-                                   int height,
-                                   const char *path)
+bool v4l2_camera_capture_snapshot_rgb565(const char *dev,
+                                         int width,
+                                         int height,
+                                         uint16_t *out_rgb565)
 {
-    if(dev == NULL || path == NULL || width <= 0 || height <= 0) {
+    if(dev == NULL || out_rgb565 == NULL || width <= 0 || height <= 0) {
         set_error("invalid snapshot arguments");
         return false;
     }
@@ -463,31 +463,43 @@ bool v4l2_camera_save_snapshot_ppm(const char *dev,
     pthread_mutex_lock(&camera_lock);
     bool opened_here = cam_fd < 0;
     bool ok = true;
-
     if(opened_here && !camera_open_unlocked(dev, width, height)) {
         ok = false;
     }
-
-    uint16_t *pixels = NULL;
     if(ok) {
-        size_t pixel_count = (size_t)width * (size_t)height;
-        pixels = malloc(pixel_count * sizeof(*pixels));
-        if(pixels == NULL) {
-            set_error("allocate snapshot buffer failed");
-            ok = false;
-        }
+        ok = camera_capture_rgb565_unlocked(out_rgb565, width, height);
     }
-
-    if(ok) {
-        ok = camera_capture_rgb565_unlocked(pixels, width, height)
-            && write_rgb565_ppm(path, pixels, width, height);
-    }
-
-    free(pixels);
     if(opened_here) {
         camera_close_unlocked();
     }
     pthread_mutex_unlock(&camera_lock);
+    return ok;
+}
+
+bool v4l2_camera_save_snapshot_ppm(const char *dev,
+                                   int width,
+                                   int height,
+                                   const char *path)
+{
+    if(path == NULL || width <= 0 || height <= 0) {
+        set_error("invalid snapshot arguments");
+        return false;
+    }
+
+    size_t pixel_count = (size_t)width * (size_t)height;
+    uint16_t *pixels = malloc(pixel_count * sizeof(*pixels));
+    if(pixels == NULL) {
+        set_error("allocate snapshot buffer failed");
+        return false;
+    }
+
+    /* 取帧后立即释放设备锁，较慢的磁盘写入不会暂停视频页刷新。 */
+    bool ok = v4l2_camera_capture_snapshot_rgb565(
+        dev, width, height, pixels);
+    if(ok) {
+        ok = write_rgb565_ppm(path, pixels, width, height);
+    }
+    free(pixels);
     return ok;
 }
 

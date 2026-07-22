@@ -24,6 +24,7 @@ add_executable(lvgl_hmi_lab
     src/sensor_mpu6050.c
     src/serial_comm.c
     src/alarm_event_service.c
+    src/web_monitor_service.c
     src/edge/av_crc16.c
     src/edge/av_protocol.c
     src/edge/av_messages.c

@@ -22,6 +22,7 @@ typedef struct {
 bool serial_comm_init(const char *device, int baudrate);
 void serial_comm_shutdown(void);
 bool serial_comm_poll(serial_data_t *data);
+bool serial_comm_get_latest(serial_data_t *data);
 bool serial_comm_is_online(void);
 
 bool serial_comm_set_buzzer(int on);

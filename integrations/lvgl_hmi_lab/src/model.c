@@ -2,6 +2,7 @@
 #include "alarm_event_service.h"
 #include "sensor_mpu6050.h"
 #include "serial_comm.h"
+#include "web_monitor_service.h"
 #include <stdlib.h>
 #include <time.h>
 #include <stdio.h>
@@ -134,6 +135,12 @@ void model_init(void)
         printf("alarm event service init ok\n");
     } else {
         printf("alarm event service init failed\n");
+    }
+
+    if(web_monitor_service_init(8080u, "/dev/video2", 640, 360)) {
+        printf("web monitor listening on port 8080\n");
+    } else {
+        printf("web monitor init failed\n");
     }
 
     fflush(stdout);

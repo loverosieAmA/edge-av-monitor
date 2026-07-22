@@ -6,6 +6,10 @@
 
 bool v4l2_camera_open(const char *dev, int width, int height);
 bool v4l2_camera_capture_rgb565(uint16_t *out_rgb565, int out_width, int out_height);
+bool v4l2_camera_capture_snapshot_rgb565(const char *dev,
+                                         int width,
+                                         int height,
+                                         uint16_t *out_rgb565);
 bool v4l2_camera_save_snapshot_ppm(const char *dev,
                                    int width,
                                    int height,

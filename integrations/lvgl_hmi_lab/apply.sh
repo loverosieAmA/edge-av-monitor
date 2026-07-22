@@ -60,7 +60,9 @@ for source in \
     serial_comm.c \
     serial_comm.h \
     v4l2_camera.c \
-    v4l2_camera.h
+    v4l2_camera.h \
+    web_monitor_service.c \
+    web_monitor_service.h
 do
     cp "${script_dir}/src/${source}" "${output}/src/${source}"
 done
