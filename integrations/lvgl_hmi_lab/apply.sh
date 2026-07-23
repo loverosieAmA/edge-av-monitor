@@ -51,6 +51,8 @@ for source in \
     app.c \
     alarm_event_service.c \
     alarm_event_service.h \
+    alarm_video_recorder.c \
+    alarm_video_recorder.h \
     model.c \
     model.h \
     page_control.c \

@@ -2,6 +2,7 @@
 
 #include "alarm_event_service.h"
 
+#include "alarm_video_recorder.h"
 #include "v4l2_camera.h"
 
 #include <errno.h>
@@ -15,6 +16,11 @@
 #define EVENT_QUEUE_CAPACITY 8u
 #define EVENT_PATH_CAPACITY 384u
 #define EVENT_CAMERA_DEVICE_CAPACITY 128u
+#define ALARM_VIDEO_FPS 5u
+#define ALARM_VIDEO_DURATION_SECONDS 10u
+#define ALARM_VIDEO_FRAME_COUNT \
+    (ALARM_VIDEO_FPS * ALARM_VIDEO_DURATION_SECONDS)
+#define ALARM_VIDEO_MAX_FILES 20u
 
 typedef struct {
     pthread_mutex_t lock;
@@ -108,6 +114,62 @@ static void save_event(const alarm_event_t *event, unsigned int event_id)
         service.camera_width,
         service.camera_height,
         snapshot_path);
+    char snapshot_status[256];
+    snprintf(snapshot_status,
+             sizeof(snapshot_status),
+             "%s",
+             snapshot_ok ? "ok" : v4l2_camera_last_error());
+
+    char video_name[96] = {0};
+    int video_name_length = snprintf(video_name,
+                                     sizeof(video_name),
+                                     "alarm-%s-%04u.avi",
+                                     timestamp,
+                                     event_id);
+
+    char video_temporary_path[EVENT_PATH_CAPACITY] = {0};
+    char video_final_path[EVENT_PATH_CAPACITY] = {0};
+    int temporary_path_length = -1;
+    int final_path_length = -1;
+    if(video_name_length > 0
+       && (size_t)video_name_length < sizeof(video_name)) {
+        temporary_path_length = snprintf(video_temporary_path,
+                                         sizeof(video_temporary_path),
+                                         "%s/%s.part",
+                                         service.directory,
+                                         video_name);
+        final_path_length = snprintf(video_final_path,
+                                     sizeof(video_final_path),
+                                     "%s/%s",
+                                     service.directory,
+                                     video_name);
+    }
+
+    alarm_video_result_t video_result = ALARM_VIDEO_INVALID_ARGUMENT;
+    if(video_name_length > 0
+       && (size_t)video_name_length < sizeof(video_name)
+       && temporary_path_length > 0
+       && (size_t)temporary_path_length < sizeof(video_temporary_path)
+       && final_path_length > 0
+       && (size_t)final_path_length < sizeof(video_final_path)) {
+        /*
+         * 录像在事件后台线程内同步完成。model/LVGL 主线程只负责投递事件，
+         * 因此 10 秒编码和磁盘收尾不会冻结界面或阻塞串口状态更新。
+         */
+        video_result = alarm_video_record(service.directory,
+                                          service.camera_device,
+                                          service.camera_width,
+                                          service.camera_height,
+                                          ALARM_VIDEO_FPS,
+                                          ALARM_VIDEO_FRAME_COUNT,
+                                          video_temporary_path,
+                                          video_final_path);
+    }
+
+    if(video_result == ALARM_VIDEO_OK) {
+        alarm_video_prune_oldest(
+            service.directory, ALARM_VIDEO_MAX_FILES);
+    }
 
     char log_path[EVENT_PATH_CAPACITY];
     snprintf(log_path, sizeof(log_path), "%s/events.log", service.directory);
@@ -115,7 +177,8 @@ static void save_event(const alarm_event_t *event, unsigned int event_id)
     if(log != NULL) {
         fprintf(log,
                 "%s ALARM temp=%d.%dC threshold=%d.%dC light=%u "
-                "mode=%s buzzer=%u faults=0x%04X snapshot=%s result=%s\n",
+                "mode=%s buzzer=%u faults=0x%04X snapshot=%s result=%s "
+                "video=%s video_result=%s\n",
                 timestamp,
                 event->temperature_x10 / 10,
                 abs(event->temperature_x10 % 10),
@@ -126,13 +189,16 @@ static void save_event(const alarm_event_t *event, unsigned int event_id)
                 (unsigned int)event->buzzer_active,
                 (unsigned int)event->fault_flags,
                 snapshot_name,
-                snapshot_ok ? "OK" : "FAIL");
+                snapshot_ok ? "OK" : "FAIL",
+                video_result == ALARM_VIDEO_OK ? video_name : "NONE",
+                alarm_video_result_name(video_result));
         fclose(log);
     }
 
-    printf("alarm event saved: %s snapshot=%s\n",
+    printf("alarm event saved: %s snapshot=%s video=%s\n",
            snapshot_name,
-           snapshot_ok ? "ok" : v4l2_camera_last_error());
+           snapshot_status,
+           alarm_video_result_name(video_result));
     fflush(stdout);
 }
 

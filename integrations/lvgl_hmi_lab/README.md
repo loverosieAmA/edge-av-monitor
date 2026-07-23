@@ -67,3 +67,27 @@ http://开发板IP:8080/
 页面显示 STM32 在线状态、温度、光照、模式、阈值、蜂鸣器、报警、故障码和
 每秒刷新的摄像头画面。当前接口只读且没有登录认证，只应在可信局域网使用；
 在加入认证前不提供远程控制命令。
+
+## 报警短视频
+
+温度报警从未触发变为触发时，事件后台线程会在原有 PPM 截图之外保存一段
+`640x360`、5 FPS、约 10 秒的 MJPEG AVI。录像期间摄像头仍由
+`v4l2_camera` 统一管理，LVGL 和 Web 可以继续取帧。
+
+程序依赖开发板已有的 FFmpeg。替换程序前先确认：
+
+```sh
+ffmpeg -version
+```
+
+制造一次报警并等待至少 12 秒，然后检查：
+
+```sh
+ls -lh /root/edge-av-monitor/events
+tail -n 3 /root/edge-av-monitor/events/events.log
+```
+
+同一事件编号应同时存在 `.ppm` 和 `.avi`，日志应包含
+`video_result=OK`。AVI 可以复制到电脑后用 VLC 播放。程序先写
+`.avi.part`，只有 FFmpeg 正常收尾才改名为 `.avi`；空间低于 100 MB 时
+只保留截图并记录 `video_result=NO_SPACE`。系统最多保留最近 20 个成功 AVI。
