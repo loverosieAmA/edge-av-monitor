@@ -156,7 +156,7 @@ tail -n 1 /root/edge-av-monitor/events/events.log
 每个录像会话完成后，`events.log` 会追加类似结果：
 
 ```text
-RECORDING reason=MANUAL video=manual-....mkv video_result=OK audio=1 audio_result=OK
+RECORDING reason=MANUAL video=manual-....mkv video_result=OK audio=1 audio_result=OK duration=12
 ```
 
 录像开始前仍执行 100 MB 最低可用空间检查。编码期间使用 `.mkv.part`，只有

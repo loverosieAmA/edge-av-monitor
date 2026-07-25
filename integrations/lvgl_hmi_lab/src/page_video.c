@@ -372,7 +372,16 @@ void page_video_create(lv_obj_t *parent)
     lv_obj_set_style_text_color(fps_label, lv_color_hex(0xFFFFFF), 0);
     lv_obj_align(fps_label, LV_ALIGN_RIGHT_MID, -24, 0);
 
-    create_record_controls(parent);
+    lv_obj_t *record_bar = lv_obj_create(parent);
+    lv_obj_set_size(record_bar, LV_PCT(100), 54);
+    lv_obj_align(record_bar, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_bg_color(record_bar, lv_color_hex(0x10161D), 0);
+    lv_obj_set_style_bg_opa(record_bar, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(record_bar, 0, 0);
+    lv_obj_set_style_radius(record_bar, 0, 0);
+    lv_obj_set_style_pad_all(record_bar, 0, 0);
+
+    create_record_controls(record_bar);
 
     camera_ready = v4l2_camera_is_open()
         || v4l2_camera_open(VIDEO_DEV, VIDEO_W, VIDEO_H);

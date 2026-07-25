@@ -123,7 +123,7 @@ int main(void)
         log,
         "2026-07-25_19-00-10 ALARM temp=33.0C "
         "video=alarm-2026-07-25_19-00-00-0002.mkv video_result=OK "
-        "audio=0 audio_result=FALLBACK_NO_AUDIO");
+        "audio=0 audio_result=FALLBACK_NO_AUDIO duration=-1");
     assert(fclose(log) == 0);
 
     const char *active_name =

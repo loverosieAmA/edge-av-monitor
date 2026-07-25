@@ -261,6 +261,28 @@ static bool token_value(const char *line,
     return true;
 }
 
+static bool parse_unsigned_value(const char *text, unsigned int *value)
+{
+    if(text == NULL || value == NULL || text[0] == '\0') {
+        return false;
+    }
+    for(const unsigned char *cursor = (const unsigned char *)text;
+        *cursor != '\0';
+        ++cursor) {
+        if(*cursor < '0' || *cursor > '9') {
+            return false;
+        }
+    }
+    errno = 0;
+    char *end = NULL;
+    unsigned long parsed = strtoul(text, &end, 10);
+    if(errno == ERANGE || end == text || *end != '\0' || parsed > UINT_MAX) {
+        return false;
+    }
+    *value = (unsigned int)parsed;
+    return true;
+}
+
 static void merge_log_line(const char *line,
                            catalog_entry_t entries[CATALOG_ENTRY_CAPACITY],
                            size_t count)
@@ -298,11 +320,10 @@ static void merge_log_line(const char *line,
     if(may_update_result) {
         char duration[32];
         if(token_value(line, "duration=", duration, sizeof(duration))) {
-            char *end = NULL;
-            unsigned long value = strtoul(duration, &end, 10);
-            if(end != duration && *end == '\0' && value <= UINT_MAX) {
+            unsigned int value = 0u;
+            if(parse_unsigned_value(duration, &value)) {
                 entry->duration_known = true;
-                entry->duration_seconds = (unsigned int)value;
+                entry->duration_seconds = value;
             }
         }
 
