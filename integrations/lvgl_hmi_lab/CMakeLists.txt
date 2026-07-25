@@ -25,6 +25,9 @@ add_executable(lvgl_hmi_lab
     src/serial_comm.c
     src/alarm_event_service.c
     src/alarm_video_recorder.c
+    src/event_log.c
+    src/recording_encoder.c
+    src/recording_service.c
     src/web_monitor_service.c
     src/edge/av_crc16.c
     src/edge/av_protocol.c
