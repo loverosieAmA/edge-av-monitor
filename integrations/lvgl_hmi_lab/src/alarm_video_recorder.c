@@ -93,11 +93,25 @@ static int wait_for_encoder(pid_t child)
     return waited == child ? status : -1;
 }
 
+static alarm_video_result_t finish_failed_attempt(
+    const char *temporary_path,
+    alarm_video_result_t result)
+{
+    /*
+     * .part 只表示“编码器仍可能写入”的临时状态。无论失败发生在取帧、管道还是
+     * FFmpeg 收尾阶段，都不能把残缺文件留给日志页面或人工下载时误认为有效录像。
+     */
+    (void)unlink(temporary_path);
+    return result;
+}
+
 static pid_t start_encoder(int *write_fd,
                            const char *temporary_path,
+                           const char *audio_device,
                            int width,
                            int height,
-                           unsigned int fps)
+                           unsigned int fps,
+                           bool include_audio)
 {
     int frame_pipe[2];
     if(pipe(frame_pipe) != 0) {
@@ -140,33 +154,79 @@ static pid_t start_encoder(int *write_fd,
             close(fd);
         }
 
-        execlp("ffmpeg",
-               "ffmpeg",
-               "-hide_banner",
-               "-loglevel",
-               "error",
-               "-f",
-               "rawvideo",
-               "-pixel_format",
-               "rgb565le",
-               "-video_size",
-               size_text,
-               "-framerate",
-               fps_text,
-               "-i",
-               "pipe:0",
-               "-an",
-               "-c:v",
-               "mjpeg",
-               "-q:v",
-               "5",
-               "-pix_fmt",
-               "yuvj422p",
-               "-f",
-               "avi",
-               "-y",
-               temporary_path,
-               (char *)NULL);
+        if(include_audio) {
+            execlp("ffmpeg",
+                   "ffmpeg",
+                   "-hide_banner",
+                   "-loglevel",
+                   "error",
+                   "-f",
+                   "rawvideo",
+                   "-pixel_format",
+                   "rgb565le",
+                   "-video_size",
+                   size_text,
+                   "-framerate",
+                   fps_text,
+                   "-i",
+                   "pipe:0",
+                   "-f",
+                   "alsa",
+                   "-ac",
+                   "1",
+                   "-ar",
+                   "16000",
+                   "-i",
+                   audio_device,
+                   "-map",
+                   "0:v:0",
+                   "-map",
+                   "1:a:0",
+                   "-c:v",
+                   "mjpeg",
+                   "-q:v",
+                   "5",
+                   "-pix_fmt",
+                   "yuvj422p",
+                   "-c:a",
+                   "pcm_s16le",
+                   "-shortest",
+                   "-f",
+                   "matroska",
+                   "-y",
+                   temporary_path,
+                   (char *)NULL);
+        } else {
+            execlp("ffmpeg",
+                   "ffmpeg",
+                   "-hide_banner",
+                   "-loglevel",
+                   "error",
+                   "-f",
+                   "rawvideo",
+                   "-pixel_format",
+                   "rgb565le",
+                   "-video_size",
+                   size_text,
+                   "-framerate",
+                   fps_text,
+                   "-i",
+                   "pipe:0",
+                   "-map",
+                   "0:v:0",
+                   "-an",
+                   "-c:v",
+                   "mjpeg",
+                   "-q:v",
+                   "5",
+                   "-pix_fmt",
+                   "yuvj422p",
+                   "-f",
+                   "matroska",
+                   "-y",
+                   temporary_path,
+                   (char *)NULL);
+        }
         _exit(127);
     }
 
@@ -175,44 +235,35 @@ static pid_t start_encoder(int *write_fd,
     return child;
 }
 
-alarm_video_result_t alarm_video_record(const char *directory,
-                                        const char *camera_device,
-                                        int width,
-                                        int height,
-                                        unsigned int fps,
-                                        unsigned int frame_count,
-                                        const char *temporary_path,
-                                        const char *final_path)
+static alarm_video_result_t record_attempt(const char *camera_device,
+                                           const char *audio_device,
+                                           int width,
+                                           int height,
+                                           unsigned int fps,
+                                           unsigned int frame_count,
+                                           const char *temporary_path,
+                                           const char *final_path,
+                                           bool include_audio)
 {
-    if(directory == NULL || camera_device == NULL
-       || temporary_path == NULL || final_path == NULL
-       || width <= 0 || height <= 0 || fps == 0u || frame_count == 0u) {
-        return ALARM_VIDEO_INVALID_ARGUMENT;
-    }
+    (void)unlink(temporary_path);
 
-    if((size_t)width > SIZE_MAX / (size_t)height) {
-        return ALARM_VIDEO_INVALID_ARGUMENT;
-    }
     size_t pixel_count = (size_t)width * (size_t)height;
-    if(pixel_count > SIZE_MAX / sizeof(uint16_t)) {
-        return ALARM_VIDEO_INVALID_ARGUMENT;
-    }
-
-    if(!has_recording_space(directory)) {
-        return ALARM_VIDEO_NO_SPACE;
-    }
-
     uint16_t *frame = malloc(pixel_count * sizeof(*frame));
     if(frame == NULL) {
         return ALARM_VIDEO_ALLOC_FAILED;
     }
 
     (void)pthread_once(&sigpipe_once, ignore_sigpipe);
-    (void)unlink(temporary_path);
 
     int encoder_fd = -1;
     pid_t encoder = start_encoder(
-        &encoder_fd, temporary_path, width, height, fps);
+        &encoder_fd,
+        temporary_path,
+        audio_device,
+        width,
+        height,
+        fps,
+        include_audio);
     if(encoder == (pid_t)-1) {
         free(frame);
         return ALARM_VIDEO_PIPE_FAILED;
@@ -249,19 +300,92 @@ alarm_video_result_t alarm_video_record(const char *directory,
 
     if(encoder_status >= 0 && WIFEXITED(encoder_status)
        && WEXITSTATUS(encoder_status) == 127) {
-        return ALARM_VIDEO_FFMPEG_START_FAILED;
+        return finish_failed_attempt(
+            temporary_path, ALARM_VIDEO_FFMPEG_START_FAILED);
     }
     if(result != ALARM_VIDEO_OK) {
-        return result;
+        return finish_failed_attempt(temporary_path, result);
     }
     if(encoder_status < 0 || !WIFEXITED(encoder_status)
        || WEXITSTATUS(encoder_status) != 0) {
-        return ALARM_VIDEO_ENCODER_FAILED;
+        return finish_failed_attempt(
+            temporary_path, ALARM_VIDEO_ENCODER_FAILED);
     }
     if(rename(temporary_path, final_path) != 0) {
-        return ALARM_VIDEO_RENAME_FAILED;
+        return finish_failed_attempt(
+            temporary_path, ALARM_VIDEO_RENAME_FAILED);
     }
     return ALARM_VIDEO_OK;
+}
+
+alarm_recording_result_t alarm_video_record(const char *directory,
+                                            const char *camera_device,
+                                            const char *audio_device,
+                                            int width,
+                                            int height,
+                                            unsigned int fps,
+                                            unsigned int frame_count,
+                                            const char *temporary_path,
+                                            const char *final_path)
+{
+    alarm_recording_result_t result = {
+        .video_result = ALARM_VIDEO_INVALID_ARGUMENT,
+        .audio_result = ALARM_AUDIO_NOT_ATTEMPTED
+    };
+
+    if(directory == NULL || camera_device == NULL || audio_device == NULL
+       || temporary_path == NULL || final_path == NULL
+       || width <= 0 || height <= 0 || fps == 0u || frame_count == 0u) {
+        return result;
+    }
+    if((size_t)width > SIZE_MAX / (size_t)height) {
+        return result;
+    }
+    size_t pixel_count = (size_t)width * (size_t)height;
+    if(pixel_count > SIZE_MAX / sizeof(uint16_t)) {
+        return result;
+    }
+    if(!has_recording_space(directory)) {
+        result.video_result = ALARM_VIDEO_NO_SPACE;
+        return result;
+    }
+
+    result.video_result = record_attempt(camera_device,
+                                         audio_device,
+                                         width,
+                                         height,
+                                         fps,
+                                         frame_count,
+                                         temporary_path,
+                                         final_path,
+                                         true);
+    if(result.video_result == ALARM_VIDEO_OK) {
+        result.audio_result = ALARM_AUDIO_OK;
+        return result;
+    }
+
+    if(result.video_result != ALARM_VIDEO_WRITE_FAILED
+       && result.video_result != ALARM_VIDEO_ENCODER_FAILED) {
+        return result;
+    }
+
+    /*
+     * ALSA 打开失败或录音中途掉线都会让 FFmpeg 提前退出。只对这类编码路径
+     * 失败重新采集，确保麦克风故障不会让报警视频整体消失。
+     */
+    result.video_result = record_attempt(camera_device,
+                                         audio_device,
+                                         width,
+                                         height,
+                                         fps,
+                                         frame_count,
+                                         temporary_path,
+                                         final_path,
+                                         false);
+    result.audio_result = result.video_result == ALARM_VIDEO_OK
+        ? ALARM_AUDIO_FALLBACK_NO_AUDIO
+        : ALARM_AUDIO_FAILED;
+    return result;
 }
 
 const char *alarm_video_result_name(alarm_video_result_t result)
@@ -282,15 +406,32 @@ const char *alarm_video_result_name(alarm_video_result_t result)
     }
 }
 
-static bool is_alarm_avi(const char *name)
+const char *alarm_audio_result_name(alarm_audio_result_t result)
+{
+    switch(result) {
+        case ALARM_AUDIO_OK: return "OK";
+        case ALARM_AUDIO_NOT_ATTEMPTED: return "NOT_ATTEMPTED";
+        case ALARM_AUDIO_FALLBACK_NO_AUDIO: return "FALLBACK_NO_AUDIO";
+        case ALARM_AUDIO_FAILED: return "FAILED";
+        default: return "UNKNOWN";
+    }
+}
+
+static bool has_suffix(const char *name, const char *suffix)
+{
+    size_t name_length = strlen(name);
+    size_t suffix_length = strlen(suffix);
+
+    return name_length > suffix_length
+        && strcmp(name + name_length - suffix_length, suffix) == 0;
+}
+
+static bool is_alarm_recording(const char *name)
 {
     static const char prefix[] = "alarm-";
-    static const char suffix[] = ".avi";
-    size_t length = strlen(name);
 
     return strncmp(name, prefix, sizeof(prefix) - 1u) == 0
-        && length > sizeof(prefix) + sizeof(suffix) - 2u
-        && strcmp(name + length - (sizeof(suffix) - 1u), suffix) == 0;
+        && (has_suffix(name, ".avi") || has_suffix(name, ".mkv"));
 }
 
 void alarm_video_prune_oldest(const char *directory, size_t maximum_files)
@@ -309,7 +450,7 @@ void alarm_video_prune_oldest(const char *directory, size_t maximum_files)
         char oldest[ALARM_VIDEO_PATH_CAPACITY] = {0};
         struct dirent *entry;
         while((entry = readdir(stream)) != NULL) {
-            if(!is_alarm_avi(entry->d_name)) {
+            if(!is_alarm_recording(entry->d_name)) {
                 continue;
             }
             count++;

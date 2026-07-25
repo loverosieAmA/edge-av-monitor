@@ -17,16 +17,30 @@ typedef enum {
     ALARM_VIDEO_RENAME_FAILED
 } alarm_video_result_t;
 
-alarm_video_result_t alarm_video_record(const char *directory,
-                                        const char *camera_device,
-                                        int width,
-                                        int height,
-                                        unsigned int fps,
-                                        unsigned int frame_count,
-                                        const char *temporary_path,
-                                        const char *final_path);
+typedef enum {
+    ALARM_AUDIO_OK = 0,
+    ALARM_AUDIO_NOT_ATTEMPTED,
+    ALARM_AUDIO_FALLBACK_NO_AUDIO,
+    ALARM_AUDIO_FAILED
+} alarm_audio_result_t;
+
+typedef struct {
+    alarm_video_result_t video_result;
+    alarm_audio_result_t audio_result;
+} alarm_recording_result_t;
+
+alarm_recording_result_t alarm_video_record(const char *directory,
+                                            const char *camera_device,
+                                            const char *audio_device,
+                                            int width,
+                                            int height,
+                                            unsigned int fps,
+                                            unsigned int frame_count,
+                                            const char *temporary_path,
+                                            const char *final_path);
 
 const char *alarm_video_result_name(alarm_video_result_t result);
+const char *alarm_audio_result_name(alarm_audio_result_t result);
 
 void alarm_video_prune_oldest(const char *directory, size_t maximum_files);
 

@@ -21,6 +21,7 @@
 #define ALARM_VIDEO_FRAME_COUNT \
     (ALARM_VIDEO_FPS * ALARM_VIDEO_DURATION_SECONDS)
 #define ALARM_VIDEO_MAX_FILES 20u
+#define ALARM_AUDIO_DEVICE "plughw:CARD=Camera,DEV=0"
 
 typedef struct {
     pthread_mutex_t lock;
@@ -123,7 +124,7 @@ static void save_event(const alarm_event_t *event, unsigned int event_id)
     char video_name[96] = {0};
     int video_name_length = snprintf(video_name,
                                      sizeof(video_name),
-                                     "alarm-%s-%04u.avi",
+                                     "alarm-%s-%04u.mkv",
                                      timestamp,
                                      event_id);
 
@@ -145,7 +146,10 @@ static void save_event(const alarm_event_t *event, unsigned int event_id)
                                      video_name);
     }
 
-    alarm_video_result_t video_result = ALARM_VIDEO_INVALID_ARGUMENT;
+    alarm_recording_result_t recording_result = {
+        .video_result = ALARM_VIDEO_INVALID_ARGUMENT,
+        .audio_result = ALARM_AUDIO_NOT_ATTEMPTED
+    };
     if(video_name_length > 0
        && (size_t)video_name_length < sizeof(video_name)
        && temporary_path_length > 0
@@ -156,20 +160,25 @@ static void save_event(const alarm_event_t *event, unsigned int event_id)
          * 录像在事件后台线程内同步完成。model/LVGL 主线程只负责投递事件，
          * 因此 10 秒编码和磁盘收尾不会冻结界面或阻塞串口状态更新。
          */
-        video_result = alarm_video_record(service.directory,
-                                          service.camera_device,
-                                          service.camera_width,
-                                          service.camera_height,
-                                          ALARM_VIDEO_FPS,
-                                          ALARM_VIDEO_FRAME_COUNT,
-                                          video_temporary_path,
-                                          video_final_path);
+        recording_result = alarm_video_record(service.directory,
+                                              service.camera_device,
+                                              ALARM_AUDIO_DEVICE,
+                                              service.camera_width,
+                                              service.camera_height,
+                                              ALARM_VIDEO_FPS,
+                                              ALARM_VIDEO_FRAME_COUNT,
+                                              video_temporary_path,
+                                              video_final_path);
     }
 
-    if(video_result == ALARM_VIDEO_OK) {
+    if(recording_result.video_result == ALARM_VIDEO_OK) {
+        /* 旧 AVI 与新 MKV 共用同一保留上限，升级后不会让历史录像无限占用存储空间。 */
         alarm_video_prune_oldest(
             service.directory, ALARM_VIDEO_MAX_FILES);
     }
+
+    bool audio_included = recording_result.video_result == ALARM_VIDEO_OK
+                       && recording_result.audio_result == ALARM_AUDIO_OK;
 
     char log_path[EVENT_PATH_CAPACITY];
     snprintf(log_path, sizeof(log_path), "%s/events.log", service.directory);
@@ -178,7 +187,7 @@ static void save_event(const alarm_event_t *event, unsigned int event_id)
         fprintf(log,
                 "%s ALARM temp=%d.%dC threshold=%d.%dC light=%u "
                 "mode=%s buzzer=%u faults=0x%04X snapshot=%s result=%s "
-                "video=%s video_result=%s\n",
+                "video=%s video_result=%s audio=%u audio_result=%s\n",
                 timestamp,
                 event->temperature_x10 / 10,
                 abs(event->temperature_x10 % 10),
@@ -190,15 +199,19 @@ static void save_event(const alarm_event_t *event, unsigned int event_id)
                 (unsigned int)event->fault_flags,
                 snapshot_name,
                 snapshot_ok ? "OK" : "FAIL",
-                video_result == ALARM_VIDEO_OK ? video_name : "NONE",
-                alarm_video_result_name(video_result));
+                recording_result.video_result == ALARM_VIDEO_OK
+                    ? video_name : "NONE",
+                alarm_video_result_name(recording_result.video_result),
+                audio_included ? 1u : 0u,
+                alarm_audio_result_name(recording_result.audio_result));
         fclose(log);
     }
 
-    printf("alarm event saved: %s snapshot=%s video=%s\n",
+    printf("alarm event saved: %s snapshot=%s video=%s audio=%s\n",
            snapshot_name,
            snapshot_status,
-           alarm_video_result_name(video_result));
+           alarm_video_result_name(recording_result.video_result),
+           alarm_audio_result_name(recording_result.audio_result));
     fflush(stdout);
 }
 

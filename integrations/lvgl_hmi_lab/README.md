@@ -68,26 +68,33 @@ http://开发板IP:8080/
 每秒刷新的摄像头画面。当前接口只读且没有登录认证，只应在可信局域网使用；
 在加入认证前不提供远程控制命令。
 
-## 报警短视频
+## 带音频报警录像
 
 温度报警从未触发变为触发时，事件后台线程会在原有 PPM 截图之外保存一段
-`640x360`、5 FPS、约 10 秒的 MJPEG AVI。录像期间摄像头仍由
-`v4l2_camera` 统一管理，LVGL 和 Web 可以继续取帧。
+`640x360`、5 FPS、约 10 秒的 MKV。视频采用 MJPEG，声音来自摄像头麦克风，
+格式为 16000 Hz、单声道 PCM。录像期间摄像头仍由 `v4l2_camera` 统一管理，
+LVGL 和 Web 可以继续取帧。
 
-程序依赖开发板已有的 FFmpeg。替换程序前先确认：
+程序依赖开发板已有的 FFmpeg、ALSA 和摄像头麦克风。替换程序前先确认：
 
 ```sh
 ffmpeg -version
+ffmpeg -hide_banner -devices 2>/dev/null | grep alsa
+arecord -l
 ```
 
-制造一次报警并等待至少 12 秒，然后检查：
+制造一次报警并等待至少 15 秒，然后检查：
 
 ```sh
 ls -lh /root/edge-av-monitor/events
-tail -n 3 /root/edge-av-monitor/events/events.log
+tail -n 1 /root/edge-av-monitor/events/events.log
 ```
 
-同一事件编号应同时存在 `.ppm` 和 `.avi`，日志应包含
-`video_result=OK`。AVI 可以复制到电脑后用 VLC 播放。程序先写
-`.avi.part`，只有 FFmpeg 正常收尾才改名为 `.avi`；空间低于 100 MB 时
-只保留截图并记录 `video_result=NO_SPACE`。系统最多保留最近 20 个成功 AVI。
+同一事件编号应同时存在 `.ppm` 和 `.mkv`，正常日志应包含
+`video_result=OK audio=1 audio_result=OK`。MKV 复制到电脑后用 VLC 验收：
+画面约 10 秒、现场声音清楚，并且文件能正常播放到结尾。
+
+程序先写 `.mkv.part`，只有 FFmpeg 正常收尾才改名为 `.mkv`。麦克风打开或
+录音失败时，程序会重新录制一段无音频 MKV，日志记为
+`audio=0 audio_result=FALLBACK_NO_AUDIO`；空间低于 100 MB 时只保留截图并
+记录 `video_result=NO_SPACE`。系统合计保留最近 20 个成功 AVI 或 MKV。
