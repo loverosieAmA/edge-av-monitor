@@ -548,14 +548,17 @@ static void run_current_session(void)
     recording_audio_result_t audio_result = RECORDING_AUDIO_NOT_ATTEMPTED;
     if(encoder_result == RECORDING_ENCODER_OK) {
         audio_result = RECORDING_AUDIO_OK;
-    } else if((encoder_result == RECORDING_ENCODER_WRITE_FAILED
-               || encoder_result == RECORDING_ENCODER_PROCESS_FAILED)
-              && encoder_should_continue(NULL)) {
-        config.include_audio = false;
-        encoder_result = recording_encoder_run(&config);
-        audio_result = encoder_result == RECORDING_ENCODER_OK
-            ? RECORDING_AUDIO_FALLBACK_NO_AUDIO
-            : RECORDING_AUDIO_FAILED;
+    } else if(encoder_result == RECORDING_ENCODER_WRITE_FAILED
+              || encoder_result == RECORDING_ENCODER_PROCESS_FAILED) {
+        if(encoder_should_continue(NULL)) {
+            config.include_audio = false;
+            encoder_result = recording_encoder_run(&config);
+            audio_result = encoder_result == RECORDING_ENCODER_OK
+                ? RECORDING_AUDIO_FALLBACK_NO_AUDIO
+                : RECORDING_AUDIO_FAILED;
+        } else {
+            audio_result = RECORDING_AUDIO_FAILED;
+        }
     }
 
     publish_completion(map_encoder_result(encoder_result), audio_result);

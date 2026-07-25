@@ -10,6 +10,8 @@
 #include <stdio.h>
 #include <string.h>
 
+static bool model_cleanup_registered;
+
 static float read_cpu_usage(void)
 {
     static unsigned long long last_total = 0;
@@ -158,6 +160,12 @@ void model_init(void)
         printf("web monitor listening on port 8080\n");
     } else {
         printf("web monitor init failed\n");
+    }
+
+    if(!model_cleanup_registered) {
+        /* 最后注册的统一清理入口会先于各服务自己的 atexit 回调执行。 */
+        atexit(model_shutdown);
+        model_cleanup_registered = true;
     }
 
     fflush(stdout);

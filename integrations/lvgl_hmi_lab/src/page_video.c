@@ -157,6 +157,15 @@ static void record_timer_cb(lv_timer_t *timer)
             break;
 
         case RECORDING_STATE_RECORDING:
+            if(!manual && !alarm) {
+                set_record_button(false,
+                                  false,
+                                  LV_SYMBOL_STOP,
+                                  "正在保存");
+                lv_label_set_text(record_status_label, "录像：正在保存");
+                lv_led_on(record_led);
+                break;
+            }
             set_record_button(manual,
                               true,
                               manual ? LV_SYMBOL_STOP : LV_SYMBOL_VIDEO,
@@ -313,7 +322,8 @@ void page_video_create(lv_obj_t *parent)
 
     create_record_controls(parent);
 
-    camera_ready = v4l2_camera_open(VIDEO_DEV, VIDEO_W, VIDEO_H);
+    camera_ready = v4l2_camera_is_open()
+        || v4l2_camera_open(VIDEO_DEV, VIDEO_W, VIDEO_H);
     if(camera_ready) {
         lv_label_set_text(status_label, "摄像头：已打开");
     } else {
@@ -354,7 +364,11 @@ void page_video_destroy(void)
         video_timer = NULL;
     }
 
-    v4l2_camera_close();
+    recording_status_t recording_status;
+    model_get_recording_status(&recording_status);
+    if(recording_status.state == RECORDING_STATE_IDLE) {
+        v4l2_camera_close();
+    }
     camera_ready = false;
 
     video_img = NULL;
