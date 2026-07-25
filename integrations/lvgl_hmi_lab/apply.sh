@@ -46,6 +46,7 @@ cp -a "${baseline}/src" "$output/src"
 cp -a "${baseline}/lvgl" "$output/lvgl"
 cp -a "${baseline}/tools" "$output/tools"
 
+cp "${script_dir}/main.c" "$output/main.c"
 cp "${script_dir}/CMakeLists.txt" "$output/CMakeLists.txt"
 for source in \
     app.c \
@@ -59,6 +60,8 @@ for source in \
     page_home.c \
     page_log.c \
     page_log.h \
+    page_video.c \
+    page_video.h \
     serial_comm.c \
     serial_comm.h \
     recording_encoder.c \

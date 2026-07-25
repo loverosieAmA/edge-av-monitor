@@ -1,6 +1,8 @@
 #ifndef MODEL_H
 #define MODEL_H
 
+#include "recording_service.h"
+
 #include <stdbool.h>
 
 typedef struct {
@@ -48,5 +50,9 @@ bool model_stm32_set_buzzer(int on);
 bool model_stm32_set_auto_mode(int auto_mode);
 bool model_stm32_set_temp_threshold_x10(int threshold_x10);
 bool model_stm32_is_online(void);
+
+recording_result_t model_recording_start_manual(void);
+recording_result_t model_recording_stop_manual(void);
+void model_get_recording_status(recording_status_t *status);
 
 #endif

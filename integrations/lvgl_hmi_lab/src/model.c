@@ -319,3 +319,18 @@ bool model_stm32_is_online(void)
 {
     return serial_comm_is_online();
 }
+
+recording_result_t model_recording_start_manual(void)
+{
+    return recording_service_start_manual();
+}
+
+recording_result_t model_recording_stop_manual(void)
+{
+    return recording_service_stop_manual();
+}
+
+void model_get_recording_status(recording_status_t *status)
+{
+    recording_service_get_status(status);
+}
