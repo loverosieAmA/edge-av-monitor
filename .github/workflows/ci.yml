@@ -1,0 +1,16 @@
+name: host-checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run direct host checks
+        run: sh scripts/check-host.sh
