@@ -2,6 +2,8 @@
 /.cache/
 /.superpowers/
 /.worktrees/
+/progress.md
+/deliverables/
 /.vscode/
 /.idea/
 *.user
@@ -9,7 +11,7 @@
 *.bak
 
 # STM32CubeIDE generated output and workspace state
-/.metadata/
+**/.metadata/
 /stm32/**/Debug/
 /stm32/**/Release/
 /stm32/**/.settings/
