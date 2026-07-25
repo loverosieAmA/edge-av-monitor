@@ -41,6 +41,7 @@ typedef struct {
 } sensor_data_t;
 
 void model_init(void);
+void model_shutdown(void);
 void model_get_sensor_data(sensor_data_t *data);
 
 bool model_stm32_set_buzzer(int on);

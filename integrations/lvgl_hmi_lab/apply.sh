@@ -51,8 +51,8 @@ for source in \
     app.c \
     alarm_event_service.c \
     alarm_event_service.h \
-    alarm_video_recorder.c \
-    alarm_video_recorder.h \
+    event_log.c \
+    event_log.h \
     model.c \
     model.h \
     page_control.c \
@@ -61,6 +61,10 @@ for source in \
     page_log.h \
     serial_comm.c \
     serial_comm.h \
+    recording_encoder.c \
+    recording_encoder.h \
+    recording_service.c \
+    recording_service.h \
     v4l2_camera.c \
     v4l2_camera.h \
     web_monitor_service.c \

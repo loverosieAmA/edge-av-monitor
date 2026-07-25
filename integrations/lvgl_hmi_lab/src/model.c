@@ -1,7 +1,9 @@
 #include "model.h"
 #include "alarm_event_service.h"
+#include "recording_service.h"
 #include "sensor_mpu6050.h"
 #include "serial_comm.h"
+#include "v4l2_camera.h"
 #include "web_monitor_service.h"
 #include <stdlib.h>
 #include <time.h>
@@ -130,6 +132,21 @@ void model_init(void)
         printf("STM32 serial init failed\n");
     }
 
+    if(recording_service_init(ALARM_EVENT_DIRECTORY,
+                              ALARM_EVENT_LOG_PATH,
+                              "/dev/video2",
+                              "plughw:CARD=Camera,DEV=0",
+                              640,
+                              360,
+                              5u,
+                              600u,
+                              10u,
+                              20u)) {
+        printf("recording service init ok\n");
+    } else {
+        printf("recording service init failed\n");
+    }
+
     if(alarm_event_service_init(
            ALARM_EVENT_DIRECTORY, "/dev/video2", 640, 360)) {
         printf("alarm event service init ok\n");
@@ -144,6 +161,19 @@ void model_init(void)
     }
 
     fflush(stdout);
+}
+
+void model_shutdown(void)
+{
+    /*
+     * 录像线程先收尾并唤醒等待结果的报警线程，再销毁事件队列；否则
+     * 报警线程可能仍在 wait_for_session() 中等待已经不存在的生产者。
+     */
+    web_monitor_service_shutdown();
+    recording_service_shutdown();
+    alarm_event_service_shutdown();
+    serial_comm_shutdown();
+    v4l2_camera_close();
 }
 
 void model_get_sensor_data(sensor_data_t * data)

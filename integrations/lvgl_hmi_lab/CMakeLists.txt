@@ -24,7 +24,6 @@ add_executable(lvgl_hmi_lab
     src/sensor_mpu6050.c
     src/serial_comm.c
     src/alarm_event_service.c
-    src/alarm_video_recorder.c
     src/event_log.c
     src/recording_encoder.c
     src/recording_service.c
