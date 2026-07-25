@@ -16,6 +16,7 @@
 
 static lv_obj_t *video_img;
 static lv_obj_t *status_label;
+static lv_obj_t *status_led;
 static lv_obj_t *info_label;
 static lv_obj_t *fps_label;
 static lv_obj_t *record_button;
@@ -37,6 +38,17 @@ static lv_image_dsc_t video_dsc;
 static uint32_t frame_count;
 static uint32_t fps_last_tick;
 static uint32_t fps_value;
+
+static void set_camera_status(const char *text, lv_color_t color)
+{
+    if(status_label == NULL || status_led == NULL) {
+        return;
+    }
+    lv_label_set_text(status_label, text);
+    lv_obj_set_style_text_color(status_label, color, 0);
+    lv_led_set_color(status_led, color);
+    lv_led_on(status_led);
+}
 
 static void video_update_info(void)
 {
@@ -60,7 +72,7 @@ static void video_timer_cb(lv_timer_t *timer)
         return;
     }
     if(!camera_ready) {
-        lv_label_set_text(status_label, "摄像头：未初始化");
+        set_camera_status("摄像头：未初始化", lv_color_hex(0xFFB84D));
         return;
     }
 
@@ -73,7 +85,7 @@ static void video_timer_cb(lv_timer_t *timer)
 
         /* 数据地址不变但像素已经更新，需要显式使图像对象失效。 */
         lv_obj_invalidate(video_img);
-        lv_label_set_text(status_label, "摄像头：运行中");
+        set_camera_status("摄像头：运行中", lv_color_hex(0x47D99B));
 
         uint32_t now = lv_tick_get();
         if(fps_last_tick == 0u) {
@@ -87,9 +99,12 @@ static void video_timer_cb(lv_timer_t *timer)
         }
         video_update_info();
     } else {
-        lv_label_set_text_fmt(status_label,
-                              "摄像头采集失败：%s",
-                              v4l2_camera_last_error());
+        char message[192];
+        (void)snprintf(message,
+                       sizeof(message),
+                       "摄像头采集失败：%s",
+                       v4l2_camera_last_error());
+        set_camera_status(message, lv_color_hex(0xFF7474));
     }
 }
 
@@ -280,17 +295,38 @@ void page_video_create(lv_obj_t *parent)
     lv_obj_set_style_bg_color(parent, lv_color_hex(0x0F172A), 0);
     lv_obj_set_style_bg_opa(parent, LV_OPA_COVER, 0);
 
-    lv_obj_t *title = lv_label_create(parent);
-    lv_label_set_text(title, "视频监控");
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 24, 16);
+    lv_obj_t *header = lv_obj_create(parent);
+    lv_obj_set_size(header, LV_PCT(100), 52);
+    lv_obj_align(header, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_set_style_bg_color(header, lv_color_hex(0x151B22), 0);
+    lv_obj_set_style_bg_opa(header, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(header, 0, 0);
+    lv_obj_set_style_radius(header, 0, 0);
+    lv_obj_set_style_pad_all(header, 0, 0);
 
-    status_label = lv_label_create(parent);
+    lv_obj_t *title = lv_label_create(header);
+    lv_label_set_text(title, "视频监控");
+    lv_obj_set_style_text_font(title, ui_font_cn_28(), 0);
+    lv_obj_set_style_text_color(title, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_align(title, LV_ALIGN_LEFT_MID, 24, 0);
+
+    status_led = lv_led_create(header);
+    lv_obj_set_size(status_led, 12, 12);
+    lv_obj_align(status_led, LV_ALIGN_RIGHT_MID, -196, 0);
+    lv_led_set_color(status_led, lv_color_hex(0xFFB84D));
+    lv_led_on(status_led);
+
+    status_label = lv_label_create(header);
     lv_label_set_text(status_label, "摄像头：初始化中");
-    lv_obj_align(status_label, LV_ALIGN_TOP_RIGHT, -24, 16);
+    lv_obj_set_width(status_label, 176);
+    lv_label_set_long_mode(status_label, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(status_label, ui_font_cn_20(), 0);
+    lv_obj_set_style_text_color(status_label, lv_color_hex(0xFFB84D), 0);
+    lv_obj_align(status_label, LV_ALIGN_RIGHT_MID, -16, 0);
 
     lv_obj_t *video_panel = lv_obj_create(parent);
     lv_obj_set_size(video_panel, VIDEO_W + 20, VIDEO_H + 20);
-    lv_obj_align(video_panel, LV_ALIGN_TOP_MID, 0, 60);
+    lv_obj_align(video_panel, LV_ALIGN_TOP_MID, 0, 56);
     lv_obj_set_style_bg_color(video_panel, lv_color_hex(0x111827), 0);
     lv_obj_set_style_border_color(video_panel, lv_color_hex(0x38BDF8), 0);
     lv_obj_set_style_border_width(video_panel, 2, 0);
@@ -311,25 +347,44 @@ void page_video_create(lv_obj_t *parent)
     lv_image_set_src(video_img, &video_dsc);
     lv_obj_center(video_img);
 
-    info_label = lv_label_create(parent);
+    lv_obj_t *info_bar = lv_obj_create(parent);
+    lv_obj_set_size(info_bar, LV_PCT(100), 44);
+    lv_obj_align(info_bar, LV_ALIGN_BOTTOM_MID, 0, -54);
+    lv_obj_set_style_bg_color(info_bar, lv_color_hex(0x151B22), 0);
+    lv_obj_set_style_bg_opa(info_bar, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(info_bar, 0, 0);
+    lv_obj_set_style_radius(info_bar, 0, 0);
+    lv_obj_set_style_pad_all(info_bar, 0, 0);
+
+    info_label = lv_label_create(info_bar);
     lv_label_set_text(info_label,
                       "温度：--  光照：--  模式：--  报警：--");
-    lv_obj_align(info_label, LV_ALIGN_BOTTOM_LEFT, 24, -64);
+    lv_obj_set_width(info_label, VIDEO_W - 24);
+    lv_label_set_long_mode(info_label, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(info_label, ui_font_cn_20(), 0);
+    lv_obj_set_style_text_color(info_label, lv_color_hex(0xD8E2F0), 0);
+    lv_obj_align(info_label, LV_ALIGN_LEFT_MID, 24, 0);
 
-    fps_label = lv_label_create(parent);
+    fps_label = lv_label_create(info_bar);
     lv_label_set_text(fps_label, "FPS：--");
-    lv_obj_align(fps_label, LV_ALIGN_BOTTOM_RIGHT, -24, -64);
+    lv_obj_set_width(fps_label, 96);
+    lv_obj_set_style_text_font(fps_label, ui_font_cn_20(), 0);
+    lv_obj_set_style_text_color(fps_label, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_align(fps_label, LV_ALIGN_RIGHT_MID, -24, 0);
 
     create_record_controls(parent);
 
     camera_ready = v4l2_camera_is_open()
         || v4l2_camera_open(VIDEO_DEV, VIDEO_W, VIDEO_H);
     if(camera_ready) {
-        lv_label_set_text(status_label, "摄像头：已打开");
+        set_camera_status("摄像头：已打开", lv_color_hex(0x47D99B));
     } else {
-        lv_label_set_text_fmt(status_label,
-                              "摄像头打开失败：%s",
-                              v4l2_camera_last_error());
+        char message[192];
+        (void)snprintf(message,
+                       sizeof(message),
+                       "摄像头打开失败：%s",
+                       v4l2_camera_last_error());
+        set_camera_status(message, lv_color_hex(0xFF7474));
     }
 
     video_running = true;
@@ -373,6 +428,7 @@ void page_video_destroy(void)
 
     video_img = NULL;
     status_label = NULL;
+    status_led = NULL;
     info_label = NULL;
     fps_label = NULL;
     record_button = NULL;

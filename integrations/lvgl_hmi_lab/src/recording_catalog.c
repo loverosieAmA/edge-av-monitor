@@ -199,16 +199,14 @@ static catalog_entry_t *find_entry(catalog_entry_t entries[CATALOG_ENTRY_CAPACIT
     return NULL;
 }
 
-static catalog_entry_t *append_entry(catalog_entry_t entries[CATALOG_ENTRY_CAPACITY],
-                                     size_t *count,
-                                     const char *name,
-                                     recording_item_state_t state,
-                                     uint64_t size_bytes)
+static bool initialize_entry(catalog_entry_t *entry,
+                             const char *name,
+                             recording_item_state_t state,
+                             uint64_t size_bytes)
 {
-    if(*count >= CATALOG_ENTRY_CAPACITY || !is_completed_name(name)) {
-        return NULL;
+    if(entry == NULL || !is_completed_name(name)) {
+        return false;
     }
-    catalog_entry_t *entry = &entries[*count];
     memset(entry, 0, sizeof(*entry));
     entry->used = true;
     entry->audio = RECORDING_ITEM_AUDIO_UNKNOWN;
@@ -217,11 +215,25 @@ static catalog_entry_t *append_entry(catalog_entry_t entries[CATALOG_ENTRY_CAPAC
     entry->item.size_bytes = size_bytes;
     if(!copy_text(entry->item.name, sizeof(entry->item.name), name)
        || !parse_filename_timestamp(name, entry->item.started_at)) {
-        return NULL;
+        return false;
     }
     entry->manual_reason = strncmp(name, "manual-", 7u) == 0;
     entry->alarm_reason = strncmp(name, "alarm-", 6u) == 0;
     entry->item.type = entry_type(entry);
+    return true;
+}
+
+static catalog_entry_t *append_entry(catalog_entry_t entries[CATALOG_ENTRY_CAPACITY],
+                                     size_t *count,
+                                     const char *name,
+                                     recording_item_state_t state,
+                                     uint64_t size_bytes)
+{
+    if(*count >= CATALOG_ENTRY_CAPACITY
+       || !initialize_entry(&entries[*count], name, state, size_bytes)) {
+        return NULL;
+    }
+    catalog_entry_t *entry = &entries[*count];
     (*count)++;
     return entry;
 }
@@ -322,9 +334,12 @@ static int compare_entries(const void *left_pointer, const void *right_pointer)
 }
 
 static bool add_directory_files(catalog_entry_t entries[CATALOG_ENTRY_CAPACITY],
-                                size_t *count)
+                                 size_t *count)
 {
-    int scan_fd = dup(service.directory_fd);
+    /* dup() shares the directory offset and would empty later refreshes. */
+    int scan_fd = openat(service.directory_fd,
+                         ".",
+                         O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if(scan_fd < 0) {
         return false;
     }
@@ -348,11 +363,27 @@ static bool add_directory_files(catalog_entry_t entries[CATALOG_ENTRY_CAPACITY],
            || !S_ISREG(status.st_mode)) {
             continue;
         }
-        (void)append_entry(entries,
-                           count,
-                           item->d_name,
-                           RECORDING_ITEM_COMPLETE,
-                           (uint64_t)status.st_size);
+        catalog_entry_t candidate;
+        if(!initialize_entry(&candidate,
+                             item->d_name,
+                             RECORDING_ITEM_COMPLETE,
+                             (uint64_t)status.st_size)) {
+            continue;
+        }
+        if(*count < RECORDING_CATALOG_PAGE_SIZE) {
+            entries[(*count)++] = candidate;
+            continue;
+        }
+
+        size_t oldest = 0u;
+        for(size_t i = 1u; i < *count; ++i) {
+            if(compare_entries(&entries[i], &entries[oldest]) > 0) {
+                oldest = i;
+            }
+        }
+        if(compare_entries(&candidate, &entries[oldest]) < 0) {
+            entries[oldest] = candidate;
+        }
     }
     bool success = closedir(directory) == 0;
     return success;

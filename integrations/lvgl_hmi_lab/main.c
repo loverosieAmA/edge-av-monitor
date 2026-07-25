@@ -7,6 +7,7 @@
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -28,6 +29,9 @@ static uint32_t get_tick_ms(void)
 
 int main(int argc, char **argv)
 {
+    (void)setenv("TZ", "Asia/Shanghai", 1);
+    tzset();
+
     const char *framebuffer_path = "/dev/fb0";
     const char *input_path = "/dev/input/event0";
     if(argc >= 2) {

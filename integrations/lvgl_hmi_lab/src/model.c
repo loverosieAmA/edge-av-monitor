@@ -3,6 +3,7 @@
 #include "recording_service.h"
 #include "sensor_mpu6050.h"
 #include "serial_comm.h"
+#include "time_sync_service.h"
 #include "v4l2_camera.h"
 #include "web_monitor_service.h"
 #include <stdlib.h>
@@ -149,6 +150,12 @@ void model_init(void)
         printf("recording service init failed\n");
     }
 
+    if(time_sync_service_init()) {
+        printf("time sync service init ok\n");
+    } else {
+        printf("time sync service init failed\n");
+    }
+
     if(alarm_event_service_init(
            ALARM_EVENT_DIRECTORY, "/dev/video2", 640, 360)) {
         printf("alarm event service init ok\n");
@@ -156,7 +163,12 @@ void model_init(void)
         printf("alarm event service init failed\n");
     }
 
-    if(web_monitor_service_init(8080u, "/dev/video2", 640, 360)) {
+    if(web_monitor_service_init(8080u,
+                                "/dev/video2",
+                                640,
+                                360,
+                                ALARM_EVENT_DIRECTORY,
+                                ALARM_EVENT_LOG_PATH)) {
         printf("web monitor listening on port 8080\n");
     } else {
         printf("web monitor init failed\n");
@@ -178,6 +190,7 @@ void model_shutdown(void)
      * 报警线程可能仍在 wait_for_session() 中等待已经不存在的生产者。
      */
     web_monitor_service_shutdown();
+    time_sync_service_shutdown();
     recording_service_shutdown();
     alarm_event_service_shutdown();
     serial_comm_shutdown();

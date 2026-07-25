@@ -5,6 +5,10 @@ project(lvgl_hmi_lab C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
 add_subdirectory(lvgl)
 
 add_executable(lvgl_hmi_lab
@@ -27,7 +31,11 @@ add_executable(lvgl_hmi_lab
     src/event_log.c
     src/recording_encoder.c
     src/recording_service.c
+    src/recording_catalog.c
+    src/web_recording_api.c
+    src/web_monitor_page.c
     src/web_monitor_service.c
+    src/time_sync_service.c
     src/edge/av_crc16.c
     src/edge/av_protocol.c
     src/edge/av_messages.c

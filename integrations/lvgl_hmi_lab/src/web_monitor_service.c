@@ -2,8 +2,11 @@
 
 #include "web_monitor_service.h"
 
+#include "recording_catalog.h"
 #include "serial_comm.h"
 #include "v4l2_camera.h"
+#include "web_monitor_page.h"
+#include "web_recording_api.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -19,76 +22,47 @@
 #include <unistd.h>
 
 #define WEB_REQUEST_CAPACITY 2048u
+#define WEB_TARGET_CAPACITY 512u
 #define WEB_CAMERA_DEVICE_CAPACITY 128u
+#define WEB_DOWNLOAD_QUEUE_CAPACITY 2u
+#define WEB_DOWNLOAD_CHUNK_SIZE (64u * 1024u)
 #define WEB_SNAPSHOT_WIDTH 640
 #define WEB_SNAPSHOT_HEIGHT 360
 #define WEB_SNAPSHOT_PIXELS (WEB_SNAPSHOT_WIDTH * WEB_SNAPSHOT_HEIGHT)
 
 typedef struct {
+    int client_fd;
+    int file_fd;
+    uint64_t size_bytes;
+    char filename[RECORDING_CATALOG_NAME_CAPACITY];
+} web_download_job_t;
+
+typedef struct {
     pthread_mutex_t lock;
+    pthread_cond_t download_wakeup;
     pthread_t thread;
+    pthread_t download_thread;
     bool running;
+    bool download_running;
     bool stop_requested;
     int listener_fd;
     uint16_t port;
     char camera_device[WEB_CAMERA_DEVICE_CAPACITY];
     int camera_width;
     int camera_height;
+    web_download_job_t download_queue[WEB_DOWNLOAD_QUEUE_CAPACITY];
+    size_t download_head;
+    size_t download_tail;
+    size_t download_count;
 } web_monitor_service_t;
 
 static web_monitor_service_t service = {
     .lock = PTHREAD_MUTEX_INITIALIZER,
+    .download_wakeup = PTHREAD_COND_INITIALIZER,
     .listener_fd = -1
 };
 static bool cleanup_registered;
 static uint16_t web_snapshot_pixels[WEB_SNAPSHOT_PIXELS];
-
-static const char monitor_page[] =
-    "<!doctype html><html lang=\"zh-CN\"><head>"
-    "<meta charset=\"utf-8\"><meta name=\"viewport\" "
-    "content=\"width=device-width,initial-scale=1\">"
-    "<title>工业视频监控台</title><style>"
-    ":root{color-scheme:dark;font-family:Arial,'Microsoft YaHei',sans-serif}"
-    "*{box-sizing:border-box}body{margin:0;background:#0b0f14;color:#e8eef5}"
-    "header{height:60px;padding:0 24px;border-bottom:1px solid #29333d;"
-    "display:flex;align-items:center;justify-content:space-between;background:#10161d}"
-    "h1{font-size:22px;margin:0;letter-spacing:0}main{max-width:1100px;margin:0 auto;"
-    "padding:22px}#online{font-weight:700}.ok{color:#38d996}.bad{color:#ff6b6b}"
-    ".metrics{display:grid;grid-template-columns:repeat(4,minmax(150px,1fr));gap:12px}"
-    ".metric{border:1px solid #2c3945;border-radius:6px;padding:14px;background:#121a22}"
-    ".metric span{display:block;color:#91a0ad;font-size:13px;margin-bottom:8px}"
-    ".metric strong{font-size:24px}section.video{margin-top:18px}h2{font-size:16px;"
-    "margin:0 0 10px;color:#b9c6d2}img{display:block;width:100%;aspect-ratio:16/9;"
-    "object-fit:contain;background:#000;border:1px solid #2c3945;border-radius:6px}"
-    "footer{margin-top:12px;color:#71808d;font-size:12px}"
-    "@media(max-width:700px){header{padding:0 14px}main{padding:14px}.metrics{"
-    "grid-template-columns:repeat(2,minmax(120px,1fr))}.metric strong{font-size:20px}}"
-    "</style></head><body><header><h1>工业视频监控台</h1>"
-    "<div id=\"online\" class=\"bad\">STM32 OFFLINE</div></header><main>"
-    "<section class=\"metrics\">"
-    "<div class=\"metric\"><span>外部温度</span><strong id=\"temp\">--</strong></div>"
-    "<div class=\"metric\"><span>光照强度</span><strong id=\"light\">--</strong></div>"
-    "<div class=\"metric\"><span>工作模式</span><strong id=\"mode\">--</strong></div>"
-    "<div class=\"metric\"><span>温度阈值</span><strong id=\"threshold\">--</strong></div>"
-    "<div class=\"metric\"><span>蜂鸣器</span><strong id=\"buzzer\">--</strong></div>"
-    "<div class=\"metric\"><span>报警状态</span><strong id=\"alarm\">--</strong></div>"
-    "<div class=\"metric\"><span>故障码</span><strong id=\"faults\">--</strong></div>"
-    "<div class=\"metric\"><span>STM32 Uptime</span><strong id=\"uptime\">--</strong></div>"
-    "</section><section class=\"video\"><h2>实时画面</h2>"
-    "<img id=\"camera\" alt=\"camera\"></section>"
-    "<footer id=\"updated\">--</footer></main><script>"
-    "const $=id=>document.getElementById(id);"
-    "async function refresh(){try{const r=await fetch('/api/state',{cache:'no-store'});"
-    "const s=await r.json();$('online').textContent=s.online?'STM32 ONLINE':'STM32 OFFLINE';"
-    "$('online').className=s.online?'ok':'bad';$('temp').textContent=s.temp+' C';"
-    "$('light').textContent=s.light;$('mode').textContent=s.mode;"
-    "$('threshold').textContent=s.threshold+' C';$('buzzer').textContent=s.buzzer?'ON':'OFF';"
-    "$('alarm').textContent=s.alarm?'ACTIVE':'NORMAL';$('faults').textContent=s.faults;"
-    "$('uptime').textContent=Math.floor(s.uptime_ms/1000)+' s';"
-    "$('updated').textContent='Updated '+new Date().toLocaleTimeString();}catch(e){"
-    "$('online').textContent='SERVICE OFFLINE';$('online').className='bad';}"
-    "$('camera').src='/snapshot.bmp?t='+Date.now();}refresh();setInterval(refresh,1000);"
-    "</script></body></html>";
 
 static bool should_stop(void)
 {
@@ -138,8 +112,17 @@ static void send_response(int fd,
         return;
     }
     if(send_all(fd, header, (size_t)header_length) && body_length != 0u) {
-        send_all(fd, body, body_length);
+        (void)send_all(fd, body, body_length);
     }
+}
+
+static void send_text_error(int fd, const char *status, const char *message)
+{
+    send_response(fd,
+                  status,
+                  "text/plain; charset=utf-8",
+                  message,
+                  strlen(message));
 }
 
 static void send_state_json(int fd)
@@ -170,7 +153,7 @@ static void send_state_json(int fd)
         available ? (unsigned int)data.fault_flags : 0u,
         available ? (unsigned long)data.uptime_ms : 0ul);
     if(length < 0 || (size_t)length >= sizeof(json)) {
-        send_response(fd, "500 Internal Server Error", "text/plain", NULL, 0u);
+        send_text_error(fd, "500 Internal Server Error", "state unavailable");
         return;
     }
     send_response(fd,
@@ -178,6 +161,44 @@ static void send_state_json(int fd)
                   "application/json; charset=utf-8",
                   json,
                   (size_t)length);
+}
+
+static void send_recordings_json(int fd, const char *target)
+{
+    recording_filter_t filter;
+    unsigned int page_number = 0u;
+    if(!web_recording_parse_list_target(target, &filter, &page_number)) {
+        send_text_error(fd, "400 Bad Request", "invalid recording query");
+        return;
+    }
+
+    recording_catalog_page_t page;
+    recording_catalog_result_t result = recording_catalog_get_page(
+        filter, page_number, &page);
+    if(result == RECORDING_CATALOG_INVALID) {
+        send_text_error(fd, "400 Bad Request", "invalid recording query");
+        return;
+    }
+    if(result != RECORDING_CATALOG_OK) {
+        send_text_error(fd,
+                        "503 Service Unavailable",
+                        "recording catalog unavailable");
+        return;
+    }
+
+    char json[WEB_RECORDING_JSON_CAPACITY];
+    size_t length = 0u;
+    if(!web_recording_format_page_json(&page, json, &length)) {
+        send_text_error(fd,
+                        "500 Internal Server Error",
+                        "recording response too large");
+        return;
+    }
+    send_response(fd,
+                  "200 OK",
+                  "application/json; charset=utf-8",
+                  json,
+                  length);
 }
 
 static void put_u16_le(unsigned char *output, unsigned int value)
@@ -203,12 +224,7 @@ static void send_snapshot_bmp(int fd)
            service.camera_width,
            service.camera_height,
            web_snapshot_pixels)) {
-        static const char unavailable[] = "camera unavailable";
-        send_response(fd,
-                      "503 Service Unavailable",
-                      "text/plain",
-                      unavailable,
-                      sizeof(unavailable) - 1u);
+        send_text_error(fd, "503 Service Unavailable", "camera unavailable");
         return;
     }
 
@@ -260,45 +276,210 @@ static void send_snapshot_bmp(int fd)
     }
 }
 
-static void handle_client(int client_fd)
+static bool enqueue_download(int client_fd,
+                             int file_fd,
+                             uint64_t size_bytes,
+                             const char *filename)
+{
+    pthread_mutex_lock(&service.lock);
+    if(service.stop_requested
+       || service.download_count == WEB_DOWNLOAD_QUEUE_CAPACITY) {
+        pthread_mutex_unlock(&service.lock);
+        return false;
+    }
+    web_download_job_t *job = &service.download_queue[service.download_tail];
+    memset(job, 0, sizeof(*job));
+    job->client_fd = client_fd;
+    job->file_fd = file_fd;
+    job->size_bytes = size_bytes;
+    size_t length = strlen(filename);
+    if(length >= sizeof(job->filename)) {
+        pthread_mutex_unlock(&service.lock);
+        return false;
+    }
+    memcpy(job->filename, filename, length + 1u);
+    service.download_tail =
+        (service.download_tail + 1u) % WEB_DOWNLOAD_QUEUE_CAPACITY;
+    service.download_count++;
+    pthread_cond_signal(&service.download_wakeup);
+    pthread_mutex_unlock(&service.lock);
+    return true;
+}
+
+static bool dequeue_download(web_download_job_t *job)
+{
+    pthread_mutex_lock(&service.lock);
+    while(service.download_count == 0u && !service.stop_requested) {
+        pthread_cond_wait(&service.download_wakeup, &service.lock);
+    }
+    if(service.download_count == 0u && service.stop_requested) {
+        pthread_mutex_unlock(&service.lock);
+        return false;
+    }
+    *job = service.download_queue[service.download_head];
+    service.download_head =
+        (service.download_head + 1u) % WEB_DOWNLOAD_QUEUE_CAPACITY;
+    service.download_count--;
+    pthread_mutex_unlock(&service.lock);
+    return true;
+}
+
+static void stream_download(const web_download_job_t *job)
+{
+    struct timeval timeout = {.tv_sec = 10, .tv_usec = 0};
+    (void)setsockopt(job->client_fd,
+                     SOL_SOCKET,
+                     SO_SNDTIMEO,
+                     &timeout,
+                     sizeof(timeout));
+
+    char header[512];
+    int header_length = snprintf(
+        header,
+        sizeof(header),
+        "HTTP/1.1 200 OK\r\nContent-Type: video/x-matroska\r\n"
+        "Content-Disposition: attachment; filename=\"%s\"\r\n"
+        "Content-Length: %llu\r\nCache-Control: no-store\r\n"
+        "Connection: close\r\n\r\n",
+        job->filename,
+        (unsigned long long)job->size_bytes);
+    if(header_length <= 0 || (size_t)header_length >= sizeof(header)
+       || !send_all(job->client_fd, header, (size_t)header_length)) {
+        return;
+    }
+
+    unsigned char buffer[WEB_DOWNLOAD_CHUNK_SIZE];
+    uint64_t remaining = job->size_bytes;
+    while(remaining > 0u && !should_stop()) {
+        size_t wanted = remaining < sizeof(buffer)
+            ? (size_t)remaining
+            : sizeof(buffer);
+        ssize_t received = read(job->file_fd, buffer, wanted);
+        if(received < 0 && errno == EINTR) {
+            continue;
+        }
+        if(received <= 0
+           || !send_all(job->client_fd, buffer, (size_t)received)) {
+            break;
+        }
+        remaining -= (uint64_t)received;
+    }
+}
+
+static void *download_worker(void *context)
+{
+    (void)context;
+    web_download_job_t job;
+    while(dequeue_download(&job)) {
+        stream_download(&job);
+        close(job.file_fd);
+        close(job.client_fd);
+    }
+    return NULL;
+}
+
+static bool handle_download(int client_fd, const char *target)
+{
+    char filename[RECORDING_CATALOG_NAME_CAPACITY];
+    if(!web_recording_parse_download_target(target, filename)) {
+        send_text_error(client_fd, "400 Bad Request", "invalid recording name");
+        return false;
+    }
+
+    int file_fd = -1;
+    uint64_t size_bytes = 0u;
+    recording_catalog_result_t result = recording_catalog_open_download(
+        filename, &file_fd, &size_bytes);
+    if(result == RECORDING_CATALOG_INVALID) {
+        send_text_error(client_fd, "400 Bad Request", "invalid recording name");
+        return false;
+    }
+    if(result == RECORDING_CATALOG_NOT_FOUND) {
+        send_text_error(client_fd, "404 Not Found", "recording not found");
+        return false;
+    }
+    if(result != RECORDING_CATALOG_OK) {
+        send_text_error(client_fd,
+                        "503 Service Unavailable",
+                        "recording catalog unavailable");
+        return false;
+    }
+    if(!enqueue_download(client_fd, file_fd, size_bytes, filename)) {
+        close(file_fd);
+        send_text_error(client_fd,
+                        "503 Service Unavailable",
+                        "download queue full");
+        return false;
+    }
+    return true;
+}
+
+static bool handle_client(int client_fd)
 {
     struct timeval timeout = {.tv_sec = 2, .tv_usec = 0};
-    setsockopt(client_fd,
-               SOL_SOCKET,
-               SO_RCVTIMEO,
-               &timeout,
-               sizeof(timeout));
-    setsockopt(client_fd,
-               SOL_SOCKET,
-               SO_SNDTIMEO,
-               &timeout,
-               sizeof(timeout));
+    (void)setsockopt(client_fd,
+                     SOL_SOCKET,
+                     SO_RCVTIMEO,
+                     &timeout,
+                     sizeof(timeout));
+    (void)setsockopt(client_fd,
+                     SOL_SOCKET,
+                     SO_SNDTIMEO,
+                     &timeout,
+                     sizeof(timeout));
 
     char request[WEB_REQUEST_CAPACITY];
     ssize_t received = recv(client_fd, request, sizeof(request) - 1u, 0);
     if(received <= 0) {
-        return;
+        return false;
     }
     request[received] = '\0';
 
-    if(strncmp(request, "GET /api/state ", 15u) == 0) {
+    char *line_end = strstr(request, "\r\n");
+    if(line_end == NULL) {
+        send_text_error(client_fd, "400 Bad Request", "malformed request");
+        return false;
+    }
+    *line_end = '\0';
+
+    char method[8];
+    char target[WEB_TARGET_CAPACITY];
+    char version[16];
+    char extra;
+    if(sscanf(request, "%7s %511s %15s %c",
+              method,
+              target,
+              version,
+              &extra) != 3
+       || (strcmp(version, "HTTP/1.1") != 0
+           && strcmp(version, "HTTP/1.0") != 0)) {
+        send_text_error(client_fd, "400 Bad Request", "malformed request");
+        return false;
+    }
+    if(strcmp(method, "GET") != 0) {
+        send_text_error(client_fd, "405 Method Not Allowed", "GET required");
+        return false;
+    }
+
+    if(strcmp(target, "/api/state") == 0) {
         send_state_json(client_fd);
-    } else if(strncmp(request, "GET /snapshot.bmp", 17u) == 0) {
+    } else if(strcmp(target, "/snapshot.bmp") == 0
+              || strncmp(target, "/snapshot.bmp?", 14u) == 0) {
         send_snapshot_bmp(client_fd);
-    } else if(strncmp(request, "GET / ", 6u) == 0) {
+    } else if(strncmp(target, "/api/recordings", 15u) == 0) {
+        send_recordings_json(client_fd, target);
+    } else if(strncmp(target, "/recordings/", 12u) == 0) {
+        return handle_download(client_fd, target);
+    } else if(strcmp(target, "/") == 0) {
         send_response(client_fd,
                       "200 OK",
                       "text/html; charset=utf-8",
-                      monitor_page,
-                      sizeof(monitor_page) - 1u);
+                      web_monitor_page,
+                      web_monitor_page_length);
     } else {
-        static const char not_found[] = "not found";
-        send_response(client_fd,
-                      "404 Not Found",
-                      "text/plain",
-                      not_found,
-                      sizeof(not_found) - 1u);
+        send_text_error(client_fd, "404 Not Found", "not found");
     }
+    return false;
 }
 
 static void *web_worker(void *context)
@@ -328,12 +509,16 @@ static void *web_worker(void *context)
             }
             break;
         }
-        handle_client(client_fd);
-        close(client_fd);
+        bool transferred = handle_client(client_fd);
+        if(!transferred) {
+            close(client_fd);
+        }
     }
 
     close(service.listener_fd);
+    pthread_mutex_lock(&service.lock);
     service.listener_fd = -1;
+    pthread_mutex_unlock(&service.lock);
     return NULL;
 }
 
@@ -345,7 +530,7 @@ static int create_listener(uint16_t port)
     }
 
     int reuse = 1;
-    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+    (void)setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
 
     int flags = fcntl(fd, F_GETFL, 0);
     if(flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) != 0) {
@@ -367,12 +552,28 @@ static int create_listener(uint16_t port)
     return fd;
 }
 
+static void close_queued_downloads_locked(void)
+{
+    while(service.download_count > 0u) {
+        web_download_job_t *job =
+            &service.download_queue[service.download_head];
+        close(job->file_fd);
+        close(job->client_fd);
+        service.download_head =
+            (service.download_head + 1u) % WEB_DOWNLOAD_QUEUE_CAPACITY;
+        service.download_count--;
+    }
+}
+
 bool web_monitor_service_init(uint16_t port,
                               const char *camera_device,
                               int camera_width,
-                              int camera_height)
+                              int camera_height,
+                              const char *recording_directory,
+                              const char *event_log_path)
 {
-    if(port == 0u || camera_device == NULL
+    if(port == 0u || camera_device == NULL || recording_directory == NULL
+       || event_log_path == NULL
        || strlen(camera_device) >= sizeof(service.camera_device)
        || camera_width != WEB_SNAPSHOT_WIDTH
        || camera_height != WEB_SNAPSHOT_HEIGHT) {
@@ -386,8 +587,12 @@ bool web_monitor_service_init(uint16_t port,
     }
     pthread_mutex_unlock(&service.lock);
 
+    if(!recording_catalog_init(recording_directory, event_log_path)) {
+        return false;
+    }
     int listener_fd = create_listener(port);
     if(listener_fd < 0) {
+        recording_catalog_shutdown();
         return false;
     }
 
@@ -400,18 +605,44 @@ bool web_monitor_service_init(uint16_t port,
     service.camera_width = camera_width;
     service.camera_height = camera_height;
     service.stop_requested = false;
-
-    int result = pthread_create(&service.thread, NULL, web_worker, NULL);
-    if(result == 0) {
-        service.running = true;
-    }
+    service.download_head = 0u;
+    service.download_tail = 0u;
+    service.download_count = 0u;
     pthread_mutex_unlock(&service.lock);
 
-    if(result != 0) {
+    int download_result = pthread_create(&service.download_thread,
+                                         NULL,
+                                         download_worker,
+                                         NULL);
+    if(download_result != 0) {
         close(listener_fd);
         service.listener_fd = -1;
+        recording_catalog_shutdown();
         return false;
     }
+    pthread_mutex_lock(&service.lock);
+    service.download_running = true;
+    pthread_mutex_unlock(&service.lock);
+
+    int web_result = pthread_create(&service.thread, NULL, web_worker, NULL);
+    if(web_result != 0) {
+        pthread_mutex_lock(&service.lock);
+        service.stop_requested = true;
+        pthread_cond_broadcast(&service.download_wakeup);
+        pthread_mutex_unlock(&service.lock);
+        pthread_join(service.download_thread, NULL);
+        pthread_mutex_lock(&service.lock);
+        service.download_running = false;
+        pthread_mutex_unlock(&service.lock);
+        close(listener_fd);
+        service.listener_fd = -1;
+        recording_catalog_shutdown();
+        return false;
+    }
+    pthread_mutex_lock(&service.lock);
+    service.running = true;
+    pthread_mutex_unlock(&service.lock);
+
     if(!cleanup_registered) {
         atexit(web_monitor_service_shutdown);
         cleanup_registered = true;
@@ -422,17 +653,29 @@ bool web_monitor_service_init(uint16_t port,
 void web_monitor_service_shutdown(void)
 {
     pthread_mutex_lock(&service.lock);
-    if(!service.running) {
+    if(!service.running && !service.download_running) {
         pthread_mutex_unlock(&service.lock);
         return;
     }
     service.stop_requested = true;
+    close_queued_downloads_locked();
+    pthread_cond_broadcast(&service.download_wakeup);
     pthread_t thread = service.thread;
+    pthread_t download_thread = service.download_thread;
+    bool join_web = service.running;
+    bool join_download = service.download_running;
     pthread_mutex_unlock(&service.lock);
 
-    pthread_join(thread, NULL);
+    if(join_web) {
+        pthread_join(thread, NULL);
+    }
+    if(join_download) {
+        pthread_join(download_thread, NULL);
+    }
 
     pthread_mutex_lock(&service.lock);
     service.running = false;
+    service.download_running = false;
     pthread_mutex_unlock(&service.lock);
+    recording_catalog_shutdown();
 }

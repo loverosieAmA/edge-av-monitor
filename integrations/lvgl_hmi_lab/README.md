@@ -22,9 +22,15 @@ chmod +x integrations/lvgl_hmi_lab/apply.sh
 ```sh
 cd ~/imx6ull_lvgl/lvgl_hmi_lab_improved
 cmake -S . -B build-improved \
-  -DCMAKE_TOOLCHAIN_FILE=toolchain-imx6ull.cmake
+  -DCMAKE_TOOLCHAIN_FILE=toolchain-imx6ull.cmake \
+  -DCMAKE_BUILD_TYPE=Release
 cmake --build build-improved --target lvgl_hmi_lab --parallel
 ```
+
+未显式指定构建类型时，覆盖层 CMake 也会默认使用 `Release`。部署前仍应检查
+`build-improved/CMakeFiles/lvgl_hmi_lab.dir/flags.make`，确认同时包含 Release
+优化参数和 ARMv7-A、Thumb、NEON、hard-float 参数，避免无优化二进制造成视频页
+严重卡顿。
 
 生成文件为：
 
@@ -64,9 +70,39 @@ chmod +x ./lvgl_hmi_lab
 http://开发板IP:8080/
 ```
 
-页面显示 STM32 在线状态、温度、光照、模式、阈值、蜂鸣器、报警、故障码和
-每秒刷新的摄像头画面。当前接口只读且没有登录认证，只应在可信局域网使用；
-在加入认证前不提供远程控制命令。
+页面顶部提供“实时监控”和“录像记录”两个标签。实时监控显示 STM32 在线状态、
+温度、光照、模式、阈值、蜂鸣器、报警、故障码和每秒刷新的摄像头画面。
+
+录像记录页显示类型、开始时间、时长、文件大小、音频状态和下载操作，支持
+“全部 / 手动录像 / 报警录像”筛选并按时间倒序分页，每页 20 条。录像页可见时
+每 5 秒刷新；录制中的会话会显示但不能下载，正常收尾为正式 MKV 后才出现下载
+操作。“手动 + 报警”记录同时出现在手动和报警筛选中。
+
+下载直接返回 `/root/edge-av-monitor/events` 中的原始 MKV，不执行 `ffprobe`、
+在线播放或服务器端转码。接口仍然只读，不提供远程录像、删除或控制功能。
+Web 服务没有登录认证，只应在可信局域网使用，不能把 8080 端口映射到公网。
+
+## 时区与后台校时
+
+开发板系统时区持久设置为上海时区：
+
+```sh
+ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime
+date
+```
+
+应用启动时立即使用系统从 RTC 恢复的时间，不等待网络；后台线程在没有录像任务时
+调用现有 `ntpdate`，成功后执行 `hwclock -w`。默认使用
+`ntp.aliyun.com` 和 `pool.ntp.org`。局域网有自建时间服务器时，可在启动应用前
+覆盖最多 4 个主机名：
+
+```sh
+export EDGE_NTP_SERVERS='192.168.1.1 ntp.aliyun.com'
+./lvgl_hmi_lab /dev/input/event1
+```
+
+网络、DNS、`ntpdate` 或 `hwclock` 不可用时只记录限频日志并退避重试，不阻塞
+LVGL、Web、STM32 或录像服务。
 
 ## 带音频报警录像
 
@@ -137,4 +173,5 @@ tail -n 3 /root/edge-av-monitor/events/events.log
 把 `manual-*` MKV 下载到电脑并用 VLC 播放到结尾，确认画面连续且现场声音清楚。
 录像期间 LVGL 与 Web 预览应继续刷新，STM32 不应进入重连。
 
-当前 Web 页面仍为只读监控，不包含录像按钮、录像列表或在线播放。
+Web 下载完成后用 VLC 播放到结尾，并用 `sha256sum` 对比下载文件与开发板原文件。
+录像期间打开录像记录页不应出现 `ffprobe` 进程，LVGL 视频页验收最低为 20 FPS。

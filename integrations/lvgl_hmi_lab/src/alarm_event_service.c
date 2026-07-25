@@ -160,11 +160,13 @@ static void save_event(const alarm_event_t *event, unsigned int event_id)
             suffix_length = snprintf(
                 log_line + log_length,
                 sizeof(log_line) - (size_t)log_length,
-                "video=%s video_result=%s audio=%u audio_result=%s",
+                "video=%s video_result=%s audio=%u audio_result=%s "
+                "duration=%u",
                 video_ok ? completion.filename : "NONE",
                 recording_result_name(completion.video_result),
                 audio_ok ? 1u : 0u,
-                recording_audio_result_name(completion.audio_result));
+                recording_audio_result_name(completion.audio_result),
+                completion.duration_seconds);
             terminal_video_result = recording_result_name(
                 completion.video_result);
             terminal_audio_result = recording_audio_result_name(

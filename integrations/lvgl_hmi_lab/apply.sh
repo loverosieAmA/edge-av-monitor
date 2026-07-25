@@ -68,10 +68,18 @@ for source in \
     recording_encoder.h \
     recording_service.c \
     recording_service.h \
+    recording_catalog.c \
+    recording_catalog.h \
     v4l2_camera.c \
     v4l2_camera.h \
+    web_recording_api.c \
+    web_recording_api.h \
+    web_monitor_page.c \
+    web_monitor_page.h \
     web_monitor_service.c \
-    web_monitor_service.h
+    web_monitor_service.h \
+    time_sync_service.c \
+    time_sync_service.h
 do
     cp "${script_dir}/src/${source}" "${output}/src/${source}"
 done

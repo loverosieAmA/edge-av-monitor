@@ -152,6 +152,11 @@ int main(void)
     join_path(link_path, sizeof(link_path), directory, link_name);
     assert(symlink(log_path, link_path) == 0);
 
+    const char *expired_name =
+        "manual-2025-01-01_00-00-00-0001.mkv";
+    join_path(path, sizeof(path), directory, expired_name);
+    write_bytes(path, 44u);
+
     assert(recording_catalog_init(directory, log_path));
 
     recording_catalog_page_t page;
@@ -171,6 +176,7 @@ int main(void)
     assert(recording_catalog_get_page(RECORDING_FILTER_ALL, 2u, &page)
            == RECORDING_CATALOG_OK);
     assert(page.count == 1u);
+    assert(find_item(&page, expired_name) == NULL);
 
     assert(recording_catalog_get_page(RECORDING_FILTER_MANUAL, 1u, &page)
            == RECORDING_CATALOG_OK);
