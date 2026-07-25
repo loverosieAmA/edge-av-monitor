@@ -97,4 +97,44 @@ tail -n 1 /root/edge-av-monitor/events/events.log
 程序先写 `.mkv.part`，只有 FFmpeg 正常收尾才改名为 `.mkv`。麦克风打开或
 录音失败时，程序会重新录制一段无音频 MKV，日志记为
 `audio=0 audio_result=FALLBACK_NO_AUDIO`；空间低于 100 MB 时只保留截图并
-记录 `video_result=NO_SPACE`。系统合计保留最近 20 个成功 AVI 或 MKV。
+记录 `video_result=NO_SPACE`。旧 AVI、报警 MKV 和手动 MKV 合计保留最近
+20 段。
+
+## LVGL 手动音视频录像
+
+视频页底部提供“开始录像”按钮。点击后，后台录像服务独立采集摄像头和麦克风，
+页面显示已录时长；再次点击“关闭录像”后进入“正在保存”，FFmpeg 正常收尾后
+生成正式 MKV。离开视频页不会停止录像，单次手动原因最长为 600 秒。
+
+手动文件保存在：
+
+```text
+/root/edge-av-monitor/events/manual-日期_时间-编号.mkv
+```
+
+手动录像期间发生温度报警时，不会启动第二个 FFmpeg。程序继续写同一个
+`manual-*` 文件，同时保存报警 PPM；报警日志通过 `video_result=LINKED`
+关联该手动文件。用户在报警保护期内关闭手动录像时，文件仍会继续到报警上升沿
+后的 10 秒保护期结束。
+
+每个录像会话完成后，`events.log` 会追加类似结果：
+
+```text
+RECORDING reason=MANUAL video=manual-....mkv video_result=OK audio=1 audio_result=OK
+```
+
+录像开始前仍执行 100 MB 最低可用空间检查。编码期间使用 `.mkv.part`，只有
+FFmpeg 退出码为 0 才原子改名；音频编码失败时重新开始无音频 MKV，并记录
+`FALLBACK_NO_AUDIO`。
+
+正常手动录像验收：
+
+```sh
+ls -lt /root/edge-av-monitor/events | head
+tail -n 3 /root/edge-av-monitor/events/events.log
+```
+
+把 `manual-*` MKV 下载到电脑并用 VLC 播放到结尾，确认画面连续且现场声音清楚。
+录像期间 LVGL 与 Web 预览应继续刷新，STM32 不应进入重连。
+
+当前 Web 页面仍为只读监控，不包含录像按钮、录像列表或在线播放。
